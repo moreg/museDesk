@@ -2,6 +2,8 @@ appId: io.github.moreg.musedesk
 files:
   - main.js
   - core.js
+  - pool.js
+  - quota.js
   - gateway.js
   - protocol.js
   - local-key.js
@@ -15,6 +17,7 @@ files:
   - index.html
   - assets/icon.svg
   - assets/icon.png
+  - assets/icon.ico
 extraFiles:
   - README.md
   - example.csv

@@ -1,6 +1,8 @@
 const { setTimeout: wait } = require("node:timers/promises");
 const { page } = require("./webchat");
 const { format } = require("./media");
+const ALLOWED_MEDIA_HOST =
+  /(^|\.)(muse\.ai|fbcdn\.net|fbsbx\.com|meta\.ai|cdninstagram\.com|metaaiusercontent\.com|ecto1usercontent\.com|cloudfront\.net)$/i;
 // Runs in an isolated JavaScript world on the dedicated Muse tab.
 async function inspect(action, arg) {
   if (location.origin !== "https://muse.ai") throw Error("wrong origin");
@@ -60,34 +62,42 @@ async function inspect(action, arg) {
     return preview || chip;
   }
   if (action === "read") {
+    const pickFrom = (scope, isFallback) => {
+      const candidates = [...scope.querySelectorAll(arg ? "video" : "img")];
+      for (const e of candidates.reverse()) {
+        if (isFallback && !e.getClientRects().length) continue;
+        if (
+          !arg &&
+          (!e.complete ||
+            e.naturalWidth < 128 ||
+            e.naturalHeight < 128 ||
+            /avatar|icon|logo/i.test(e.alt || "") ||
+            e.closest(
+              'form, [data-testid*="attachment"], [data-testid*="composer"]',
+            ))
+        )
+          continue;
+        const src = e.currentSrc || e.src || e.querySelector("source")?.src;
+        if (src && !baseline.urls.has(src)) return src;
+      }
+      return null;
+    };
     const root = roots.at(-1);
-    if (!root || baseline.roots.has(root)) return null;
-    const candidates = [...root.querySelectorAll(arg ? "video" : "img")];
-    for (const e of candidates.reverse()) {
-      if (
-        !arg &&
-        (!e.complete ||
-          e.naturalWidth < 128 ||
-          e.naturalHeight < 128 ||
-          /avatar|icon/i.test(e.alt))
-      )
-        continue;
-      const src = e.currentSrc || e.src || e.querySelector("source")?.src;
-      if (src && !baseline.urls.has(src)) return src;
+    if (root && !baseline.roots.has(root)) {
+      const found = pickFrom(root, false);
+      if (found) return found;
     }
-    return null;
+    return pickFrom(document, true);
   }
   if (action === "download") {
     const u = new URL(arg.src, location.href);
     if (
       !(
         (u.protocol === "blob:" && u.origin === location.origin) ||
-        (u.protocol === "data:" && /^data:(image|video)\//.test(arg.src)) ||
-        (u.protocol === "https:" &&
-          /(^|\.)(muse\.ai|fbcdn\.net|fbsbx\.com|meta\.ai)$/.test(u.hostname))
+        (u.protocol === "data:" && /^data:(image|video)\//.test(arg.src))
       )
     )
-      throw Error("unsupported source");
+      throw Error("unsupported inline source");
     const r = await fetch(u, {
       redirect: "error",
       credentials: "same-origin",
@@ -125,6 +135,45 @@ async function inspect(action, arg) {
     return true;
   }
 }
+async function downloadHttps(w, src, max, signal, fail) {
+  let u;
+  try {
+    u = new URL(src);
+  } catch {
+    fail("媒体地址无效");
+  }
+  if (u.protocol !== "https:" || !ALLOWED_MEDIA_HOST.test(u.hostname))
+    fail(`媒体源域名不受支持（${u.hostname || u.protocol}）`);
+  const r = await w.session.fetch(u.href, {
+    credentials: "include",
+    redirect: "follow",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+  });
+  if (!r.ok || !r.body) fail(`下载生成媒体失败（HTTP ${r.status}）`);
+  if (r.url) {
+    const finalUrl = new URL(r.url);
+    if (
+      finalUrl.protocol !== "https:" ||
+      !ALLOWED_MEDIA_HOST.test(finalUrl.hostname)
+    )
+      fail(`媒体跳转域名不受支持（${finalUrl.hostname}）`);
+  }
+  const reader = r.body.getReader();
+  let size = 0;
+  const parts = [];
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      fail("生成媒体超过大小限制");
+    }
+    parts.push(Buffer.from(value));
+  }
+  if (!size) fail("下载到的媒体文件为空");
+  return Buffer.concat(parts);
+}
 module.exports = async function webmedia(w, job, signal) {
   const fail = (publicMessage) => {
     throw Object.assign(Error(publicMessage), { publicMessage });
@@ -155,7 +204,12 @@ module.exports = async function webmedia(w, job, signal) {
       }
       if (!confirmed) fail("无法确认参考图预览，未提交提示词");
     }
-    const fill = await run(page, "fill", job.prompt);
+    let fill;
+    for (let i = 0; i < 16; i++) {
+      fill = await run(page, "fill", job.prompt);
+      if (!fill.error || !fill.error.includes("找不到聊天框")) break;
+      await pause(500);
+    }
     if (fill.error) fail(fill.error);
     await pause(600);
     await run(inspect, "baseline");
@@ -171,17 +225,22 @@ module.exports = async function webmedia(w, job, signal) {
         continue;
       }
       const max = (job.video ? 96 : 20) * 1048576;
-      const size = await run(inspect, "download", { src, max });
-      if (!Number.isInteger(size) || size <= 0 || size > max)
-        fail("无法读取生成文件");
-      const parts = [];
-      for (let offset = 0; offset < size; offset += 524288)
-        parts.push(Buffer.from(await run(inspect, "chunk", offset), "base64"));
-      const data = Buffer.concat(parts);
-      if (
-        data.length !== size ||
-        !format(data)?.startsWith(job.video ? "video/" : "image/")
-      )
+      let data;
+      if (/^https:\/\//i.test(src)) {
+        data = await downloadHttps(w, src, max, signal, fail);
+      } else {
+        const size = await run(inspect, "download", { src, max });
+        if (!Number.isInteger(size) || size <= 0 || size > max)
+          fail("无法读取生成文件");
+        const parts = [];
+        for (let offset = 0; offset < size; offset += 524288)
+          parts.push(
+            Buffer.from(await run(inspect, "chunk", offset), "base64"),
+          );
+        data = Buffer.concat(parts);
+        if (data.length !== size) fail("读取生成文件长度不完整");
+      }
+      if (!format(data)?.startsWith(job.video ? "video/" : "image/"))
         fail("返回媒体格式不支持");
       if (job.image && data.equals(Buffer.from(job.image.data, "base64")))
         fail("返回内容与上传原图相同");

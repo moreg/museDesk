@@ -25,13 +25,31 @@ function gateway() {
     generate,
     reserve = () => true,
     ready = () => true,
+    acquire,
+    hasMedia,
+    maxAttempts = 3,
   }) {
     if (server) throw Error("请先停止 API");
     if (!Number.isInteger(port) || port < 1024 || port > 65535)
       throw Error("端口范围 1024–65535");
-    if (typeof chat !== "function") throw Error("请绑定本机聊天窗口");
+    if (typeof chat !== "function" && typeof acquire !== "function")
+      throw Error("请绑定本机聊天窗口");
     const secret = localSecret ?? "md_" + randomBytes(24).toString("hex");
     if (!/^md_[a-f0-9]{48}$/.test(secret)) throw Error("无效本机密钥");
+    const supportsMedia = hasMedia ?? Boolean(generate);
+    const pickSlot =
+      acquire ||
+      (async (_signal, tried) => {
+        if (tried.size) return { error: null };
+        if (!ready()) return { error: "请等待 Muse 网页加载并登录" };
+        return {
+          accountId,
+          chat,
+          generate,
+          succeed() {},
+          fail() {},
+        };
+      });
 
     const cache = media.store(port),
       lifetime = new AbortController();
@@ -56,9 +74,9 @@ function gateway() {
         return fail(401, "仅支持本机客户端，请检查 API Key");
       const get = method === "GET",
         post = method === "POST";
-      const submit = generate && post && media.routes.includes(url);
+      const submit = supportsMedia && post && media.routes.includes(url);
       const lookup =
-        generate &&
+        supportsMedia &&
         (get || method === "HEAD") &&
         /^\/v1\/(?:videos\/(video_[a-f0-9-]{36})(\/content)?|media\/(img_[a-f0-9-]{36}))$/.exec(
           url,
@@ -97,15 +115,17 @@ function gateway() {
         if (models)
           return json({
             object: "list",
-            data: (generate
+            data: (supportsMedia
               ? ["muse-web", "muse-image", "muse-video"]
               : ["muse-web"]
             ).map((id) => ({ id, object: "model", owned_by: "local" })),
           });
         if (lookup) {
-          if (accountId) entry?.web(accountId);
+          const itemId = lookup[1] || lookup[3];
+          const owner = cache.accountOf(itemId) || accountId;
+          if (owner) entry?.web(owner);
           return cache.serve(
-            lookup[1] || lookup[3],
+            itemId,
             lookup[2] || lookup[3],
             req,
             res,
@@ -133,29 +153,66 @@ function gateway() {
           } catch (e) {
             return fail(400, e.message);
           }
-          if (!ready() || signal.aborted || server !== srv)
-            return fail(503, "请等待 Muse 网页加载并登录");
-          if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
-          if (accountId) entry?.web(accountId);
-          if (job.video) {
-            const task = cache.create(true);
-            const taskSignal = AbortSignal.any([
-              lifetime.signal,
-              AbortSignal.timeout(720000),
-            ]);
-            locked = false;
-            Promise.resolve()
-              .then(() => generate(job, taskSignal))
-              .then((bytes) => cache.complete(task, bytes, true))
-              .catch(() => cache.fail(task))
-              .finally(() => {
-                working = false;
-              });
-            res.statusCode = 202;
-            return json(cache.describe(task));
+          const tried = new Set();
+          let reserved = false;
+          let lastErr = null;
+          for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            if (signal.aborted || server !== srv)
+              return fail(503, "服务已停止");
+            const slot = await pickSlot(signal, tried);
+            if (!slot || !slot.generate) {
+              if (lastErr) throw lastErr;
+              return fail(
+                503,
+                slot?.error || "请等待 Muse 网页加载并登录",
+              );
+            }
+            if (!reserved) {
+              if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
+              reserved = true;
+            }
+            if (slot.accountId) {
+              tried.add(slot.accountId);
+              entry?.web(slot.accountId);
+            }
+            if (job.video) {
+              const task = cache.create(true, slot.accountId || null);
+              const taskSignal = AbortSignal.any([
+                lifetime.signal,
+                AbortSignal.timeout(720000),
+              ]);
+              locked = false;
+              Promise.resolve()
+                .then(() => slot.generate(job, taskSignal))
+                .then((bytes) => {
+                  cache.complete(task, bytes, true);
+                  slot.succeed?.();
+                })
+                .catch((e) => {
+                  slot.fail?.(e);
+                  cache.fail(task, e?.publicMessage || e?.message);
+                })
+                .finally(() => {
+                  working = false;
+                });
+              res.statusCode = 202;
+              return json(cache.describe(task));
+            }
+            try {
+              const bytes = await slot.generate(job, signal);
+              slot.succeed?.();
+              return json(
+                cache.image(bytes, job.response, slot.accountId || null),
+              );
+            } catch (e) {
+              lastErr = e;
+              slot.fail?.(e);
+              if (signal.aborted || server !== srv || res.headersSent || !acquire)
+                throw e;
+            }
           }
-          const bytes = await generate(job, signal);
-          return json(cache.image(bytes, job.response));
+          if (lastErr) throw lastErr;
+          return fail(503, "没有可用的 API 账号");
         }
         let data;
         try {
@@ -169,13 +226,40 @@ function gateway() {
         } catch (e) {
           return fail(400, e.message);
         }
-        if (!ready()) return fail(503, "请等待 Muse 网页加载并登录");
-        if (signal.aborted || server !== srv) return fail(503, "服务已停止");
-        if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
-        if (accountId) entry?.web(accountId);
-        const reply = protocol.output(url, data.stream, res);
-        await chat(prompt, signal, reply.emit);
-        reply.finish();
+        const tried = new Set();
+        let reserved = false;
+        let lastErr = null;
+        for (let attempt = 0; attempt < maxAttempts; attempt++) {
+          if (signal.aborted || server !== srv)
+            return fail(503, "服务已停止");
+          const slot = await pickSlot(signal, tried);
+          if (!slot || !slot.chat) {
+            if (lastErr) throw lastErr;
+            return fail(503, slot?.error || "请等待 Muse 网页加载并登录");
+          }
+          if (!reserved) {
+            if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
+            reserved = true;
+          }
+          if (slot.accountId) {
+            tried.add(slot.accountId);
+            entry?.web(slot.accountId);
+          }
+          const reply = protocol.output(url, data.stream, res);
+          try {
+            await slot.chat(prompt, signal, reply.emit);
+            reply.finish();
+            slot.succeed?.();
+            return;
+          } catch (e) {
+            lastErr = e;
+            slot.fail?.(e);
+            if (signal.aborted || server !== srv || res.headersSent || !acquire)
+              throw e;
+          }
+        }
+        if (lastErr) throw lastErr;
+        return fail(503, "没有可用的 API 账号");
       } catch (e) {
         fail(502, e.publicMessage || "未收到完整回复，请检查 API 窗口");
       } finally {

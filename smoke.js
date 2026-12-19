@@ -14,7 +14,7 @@ session.fromPartition = (id) => {
     seen.add(id);
     const html =
       seen.size === 1
-        ? `<input type="file" accept="image/*" onchange="const img=new Image();img.src=window.URL.createObjectURL(this.files[0]);document.body.append(img)"><textarea></textarea><button aria-label="Send" onclick="answer()">Send</button><script>
+        ? `<input type="file" accept="image/*" onchange="const img=new Image();img.src=window.URL.createObjectURL(this.files[0]);document.body.append(img)"><textarea></textarea><button aria-label="Send" onclick="answer()">Send</button><button data-testid="hatch-dock-more" onclick="document.getElementById('menu').hidden=false">Settings</button><div id="menu" role="menu" hidden><button role="menuitem" onclick="document.getElementById('usage').hidden=false">Settings</button></div><div id="usage" role="dialog" hidden><p>General</p><p>Usage</p><p>Free plan</p><p>Weekly limit resets on Sep 30</p><p>1% used</p><p>Additional tokens</p><p>Never expires</p><p>0% used (2B tokens left)</p></div><script>
 function answer(){const input=document.querySelector('textarea');const a=document.createElement('article');a.dataset.role='assistant';document.body.append(a);
 if(input.value.includes('视频')){const v=document.createElement('video');v.src='data:video/mp4;base64,AAAAGGZ0eXBpc29tAAAAAA==';a.append(v)}else if(input.value.includes('图片')){const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d');ctx.fillStyle=input.value.includes('编辑')?'blue':'red';ctx.fillRect(0,0,256,256);const img=new Image();img.src=c.toDataURL();a.append(img)}else a.textContent='hello';input.value=''}
 </script>`
@@ -56,6 +56,9 @@ app.once("browser-window-created", (_, win) =>
       console.log(await js("prev.note"));
       assert.equal(await js("Object.keys(prev.results).length"), 2);
       assert.equal(await js("prev.results[prev.current].ok"), true);
+      assert.equal(await js("prev.accounts[0].quota.found"), true);
+      assert.match(await js("prev.accounts[0].quotaText"), /周已用 1%/);
+      assert.equal(await js("prev.accounts[1].quota"), undefined);
       assert.equal(
         await js("prev.results[prev.accounts[1].id].text"),
         "疑似登录页",
@@ -68,6 +71,9 @@ app.once("browser-window-created", (_, win) =>
       assert.equal(previous.isDestroyed(), true);
       await js(`desk.run('switch',prev.accounts[0].id)`);
       await js(`$('apiOpen').click()`);
+      await js(
+        `new Promise((ok) => { const t = Date.now(); const tick = () => (!$('api').hidden || Date.now() - t > 2000) ? ok() : setTimeout(tick, 10); tick(); })`,
+      );
       assert.equal(await js(`$('api').hidden`), false);
       const { clipboard } = require("electron");
       let key;

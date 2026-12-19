@@ -113,12 +113,13 @@ function store(port) {
   }
   const timer = setInterval(prune, 60000);
   timer.unref();
-  function create(video) {
+  function create(video, accountId = null) {
     prune();
     while (items.size >= 16) items.delete(items.keys().next().value);
     const id = (video ? "video_" : "img_") + randomUUID(),
       item = {
         id,
+        accountId,
         created_at: Math.floor(Date.now() / 1000),
         status: "in_progress",
         expires: Infinity,
@@ -195,12 +196,16 @@ function store(port) {
     complete,
     describe,
     serve,
+    accountOf(id) {
+      prune();
+      return items.get(id)?.accountId || null;
+    },
     clear() {
       clearInterval(timer);
       items.clear();
     },
-    image(bytes, mode) {
-      const t = mode === "url" ? create(false) : {};
+    image(bytes, mode, accountId = null) {
+      const t = mode === "url" ? create(false, accountId) : {};
       complete(t, bytes, false);
       return {
         created: Math.floor(Date.now() / 1000),
@@ -212,9 +217,11 @@ function store(port) {
         ],
       };
     },
-    fail(t) {
+    fail(t, reason) {
       t.status = "failed";
-      t.error = "未取得视频，请检查专用窗口，避免重复提交";
+      t.error =
+        (typeof reason === "string" && reason.trim()) ||
+        "未取得视频，请检查专用窗口，避免重复提交";
       t.expires = Date.now() + ttl;
     },
   };

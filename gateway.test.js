@@ -235,3 +235,88 @@ test("media: upload validation, image URLs, video job lock, ranges and reset", a
   });
   assert.equal((await fetch(url, { headers })).status, 404);
 });
+test("dynamic account rotation and automatic failover without double-charging quota", async (t) => {
+  const gw = require("./gateway")(),
+    audit = require("./audit")(":memory:"),
+    { createPool } = require("./pool");
+  const port = 28629;
+  t.after(() => {
+    gw.stop();
+    audit.close();
+  });
+  const accounts = [
+    { id: "acc-1", name: "One" },
+    { id: "acc-2", name: "Two" },
+    { id: "acc-3", name: "Three" },
+  ];
+  const pool = createPool({ strategy: "round-robin", cooldownMs: 60000 });
+  let reservedCount = 0;
+  let failAcc1 = true;
+  const key = await gw.start({
+    port,
+    audit,
+    reserve: () => {
+      reservedCount++;
+      return true;
+    },
+    hasMedia: false,
+    acquire: async (_signal, tried) => {
+      const { account, reason } = pool.pick(accounts, tried);
+      if (!account) return { error: reason };
+      return {
+        accountId: account.id,
+        chat: async (_prompt, _sig, emit) => {
+          if (account.id === "acc-1" && failAcc1) {
+            throw Error("simulated login expired");
+          }
+          emit("ok-from-" + account.id);
+        },
+        succeed() {
+          pool.markSuccess(account.id);
+        },
+        fail(e) {
+          pool.markFailed(account.id, e.message);
+        },
+      };
+    },
+  });
+  const call = () =>
+    fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + key },
+      body: JSON.stringify({
+        model: "muse-web",
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    });
+
+  // 第 1 次请求：acc-1 失败自动无感切到 acc-2，且只扣 1 次 reserve，审计归属 acc-2
+  const r1 = await call();
+  assert.equal(r1.status, 200);
+  assert.equal(r1.headers.get("x-muse-account-id"), "acc-2");
+  assert.equal((await r1.json()).choices[0].message.content, "ok-from-acc-2");
+  assert.equal(reservedCount, 1);
+
+  // 第 2 次请求：acc-1 仍在冷却，自动轮询命中 acc-3
+  const r2 = await call();
+  assert.equal(r2.status, 200);
+  assert.equal(r2.headers.get("x-muse-account-id"), "acc-3");
+  assert.equal((await r2.json()).choices[0].message.content, "ok-from-acc-3");
+  assert.equal(reservedCount, 2);
+
+  // 第 3 次请求：轮回 acc-2（跳过冷却中的 acc-1）
+  const r3 = await call();
+  assert.equal(r3.status, 200);
+  assert.equal(r3.headers.get("x-muse-account-id"), "acc-2");
+
+  // 重置冷却并恢复 acc-1 后可再次命中 acc-1
+  failAcc1 = false;
+  pool.clearCooldowns();
+  const hit = new Set();
+  for (let i = 0; i < 3; i++) {
+    const r = await call();
+    assert.equal(r.status, 200);
+    hit.add(r.headers.get("x-muse-account-id"));
+  }
+  assert.deepEqual([...hit].sort(), ["acc-1", "acc-2", "acc-3"]);
+});

@@ -36,6 +36,7 @@ function page(action, prompt) {
     .at(-1);
   if (!input) return { error: "找不到聊天框，请检查 API 窗口是否已登录" };
   const value = () => (input.value ?? input.innerText).trim();
+  const norm = (s) => String(s || "").replace(/\s+/g, " ").trim();
   if (action === "fill") {
     if (value()) return { error: "请先处理 API 窗口中的草稿" };
     input.focus();
@@ -53,13 +54,27 @@ function page(action, prompt) {
       !b.disabled &&
       b.getAttribute("aria-disabled") !== "true" &&
       name(b).some((t) =>
-        /^(send( message| prompt)?|发送(消息)?|send-button|send-message-button)$/i.test(
+        /^(send( message| prompt)?|submit|generate|create|发送(消息)?|提交|传送|生成|send-button|send-message-button|composer-submit-button)$/i.test(
           t,
         ),
       ),
   );
-  if (!send || value() !== prompt.trim())
-    return { error: "无法确认发送按钮或文本，请检查 API 窗口" };
+  if (norm(value()) !== norm(prompt))
+    return { error: "无法确认填入的提示词文本，请检查 API 窗口" };
+  if (!send) {
+    input.focus();
+    input.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        keyCode: 13,
+        which: 13,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    return state;
+  }
   send.click();
   return state;
 }
@@ -78,7 +93,17 @@ module.exports = async function webchat(w, prompt, signal, emit) {
     if (r.error) fail(r.error);
     return r;
   }
-  const before = await run("fill");
+  let before;
+  for (let i = 0; i < 16; i++) {
+    try {
+      before = await run("fill");
+      break;
+    } catch (e) {
+      if (i === 15 || !String(e.publicMessage || "").includes("找不到聊天框"))
+        throw e;
+      await wait(500, undefined, { signal });
+    }
+  }
   await wait(320);
   await run("send");
   let last = "",
