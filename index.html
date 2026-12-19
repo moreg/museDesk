@@ -317,8 +317,8 @@
         </div>
         <p id="summary"></p>
         <small
-          >网页模式显示绑定的本地档案；转发模式仅显示上游返回的匿名编号。成功表示
-          HTTP 请求完成，不代表异步任务出片。点击请求 ID 可选中复制。</small
+          >显示启动时绑定的本地档案。成功表示 HTTP
+          请求完成，不代表异步任务出片。点击请求 ID 可选中复制。</small
         >
         <table>
           <thead>
@@ -337,26 +337,17 @@
         ><button id="olderNext">下一页</button><small id="exportTip"></small>
       </section>
       <section hidden id="api" style="margin: 18px auto; padding: 22px">
-        <h2>本机 API 反代</h2>
+        <h2>Muse 内置 API</h2>
         <p id="apiStatus"></p>
         <form id="apiForm">
-          <select id="mode">
-            <option value="web">当前账号网页对话（实验）</option>
-            <option value="proxy">转发到已有 muse2api 服务</option>
-          </select>
-          <p id="webTip">
-            启动后会打开专用窗口。请新建空白对话，勿在生成时操作。请求共用同一对话，换客户端前请新建对话。仅支持文本模型
-            muse-web。
+          <p>
+            直接使用当前选中的 Muse
+            账号。启动后请在专用窗口确认登录并新建空白对话。不同请求共用网页上下文。
           </p>
-          <div id="remote" hidden>
-            <p>填写已运行的上游服务，不是 Muse 官网。</p>
-            <input id="upstream" value="http://127.0.0.1:18610/v1" /><input
-              id="token"
-              type="password"
-              autocomplete="off"
-              placeholder="上游 API Key（仅本次使用）"
-            />
-          </div>
+          <p>
+            模型：<code>muse-web</code> · 纯文本 / SSE<br />Chat Completions ·
+            Responses · Messages
+          </p>
           <label
             >本机端口<input
               id="port"
@@ -366,7 +357,7 @@
               max="65535"
               value="18611"
           /></label>
-          <button class="primary" id="startApi">启动反代</button>
+          <button class="primary" id="startApi">启动本机 API</button>
         </form>
         <div id="running" hidden>
           <input id="base" readonly /><button id="copyKey" class="primary">
@@ -400,7 +391,7 @@
               id="minutes"
           /></label>
           <p>
-            保存设置会关闭定时检查，更改地址会关闭当前网页。限额为两个模式共享，按电脑本地日期重置。
+            保存设置会关闭定时检查，更改地址会关闭当前网页。限额由各接口共享，按电脑本地日期重置。
           </p>
           <label
             >本机 API 每日 POST 上限<input

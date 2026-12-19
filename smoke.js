@@ -72,12 +72,12 @@ app.once("browser-window-created", (_, win) =>
       clipboard.writeText = (v) => {
         key = v;
       };
-      await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      await js(`desk.run('apiStart',{port:28611})`);
       await js(`desk.run('apiKey')`);
       const firstKey = key;
       assert.match(key, /^md_/);
       await js(`desk.run('apiStop')`);
-      await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      await js(`desk.run('apiStart',{port:28611})`);
       await js(`desk.run('apiKey')`);
       assert.equal(key, firstKey);
       clipboard.writeText = original;

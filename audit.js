@@ -1,5 +1,5 @@
 const { DatabaseSync } = require("node:sqlite");
-const { randomUUID, createHmac } = require("node:crypto");
+const { randomUUID } = require("node:crypto");
 const types = {
   "/v1/chat/completions": "对话",
   "/v1/messages": "消息",
@@ -21,10 +21,7 @@ function audit(file, notify = () => {}) {
  CREATE INDEX IF NOT EXISTS calls_time ON calls(started DESC);
  CREATE INDEX IF NOT EXISTS calls_account ON calls(account,started DESC);
  CREATE INDEX IF NOT EXISTS calls_day ON calls(day,started DESC);
- CREATE TABLE IF NOT EXISTS salt(value BLOB);
- INSERT INTO salt SELECT randomblob(32) WHERE NOT EXISTS (SELECT 1 FROM salt);
  UPDATE calls SET status='中断',detail='程序退出或异常中断' WHERE status='进行中'`);
-  const salt = db.prepare("SELECT value FROM salt").get().value;
   const insert = db.prepare(
     `INSERT INTO calls VALUES(?,?,?,?,?,?,'进行中',NULL,NULL,'')`,
   );
@@ -35,7 +32,7 @@ function audit(file, notify = () => {}) {
     const id = "req_" + randomUUID(),
       started = Date.now(),
       day = new Date(started).toLocaleDateString("sv-SE");
-    let account = mode === "web" ? "local" : "unknown",
+    let account = "local",
       detail = "",
       done = false;
     insert.run(
@@ -87,13 +84,6 @@ function audit(file, notify = () => {}) {
     res.once("close", end);
     return {
       web: (id) => bind(id),
-      upstream: (raw) => {
-        if (raw && raw.length <= 256)
-          bind(
-            "up_" +
-              createHmac("sha256", salt).update(raw).digest("hex").slice(0, 20),
-          );
-      },
       error: (label) => {
         detail = label;
       },

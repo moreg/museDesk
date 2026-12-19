@@ -48,21 +48,13 @@ $("apiOpen").onclick = () => {
   apiPage = true;
   run("settings");
 };
-$("mode").onchange = () => {
-  $("remote").hidden = $("mode").value === "web";
-  $("webTip").hidden = !$("remote").hidden;
-};
 $("apiForm").onsubmit = async (e) => {
   e.preventDefault();
   $("startApi").disabled = true;
   $("tip").textContent = "";
   await run("apiStart", {
     port: $("port").value,
-    mode: $("mode").value,
-    upstream: $("upstream").value,
-    token: $("token").value,
   });
-  $("token").value = "";
   $("startApi").disabled = false;
 };
 $("copyKey").onclick = async () => {
@@ -113,7 +105,7 @@ function render(s) {
   $("api").hidden = !apiPage;
   $("apiOpen").textContent = s.apiInfo ? "API ●" : "API";
   $("apiStatus").textContent = s.apiInfo
-    ? (s.apiInfo.paused ? "已暂停 · " : "运行中 · ") + s.apiInfo.label
+    ? "运行中 · " + s.apiInfo.label
     : "未启动 · 当前账号：" +
       (s.accounts.find((a) => a.id === s.current)?.name || "无");
   $("apiForm").hidden = !!s.apiInfo;
@@ -230,9 +222,9 @@ async function loadHistory() {
       id === "local"
         ? "本机 · 未调用"
         : id === "unknown"
-          ? "上游未提供"
+          ? "旧记录 · 未知"
           : id.startsWith("up_")
-            ? "上游 " + id.slice(3, 13)
+            ? "旧记录 " + id.slice(3, 13)
             : `${names.get(id) || "已移除"} · ${id.slice(0, 8)}`;
     options(
       $("byAccount"),

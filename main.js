@@ -96,60 +96,43 @@ async function startApi(arg) {
   if (apiInfo) throw Error("请先停止 API");
   const a = state.accounts.find((a) => a.id === state.current),
     port = Number(arg.port);
-  const web = arg.mode === "web";
-  if (web && (!a || new URL(state.home).origin !== "https://muse.ai"))
+  if (!a || new URL(state.home).origin !== "https://muse.ai")
     throw Error("请先选中一个 Muse 账号");
   let browser;
   await gateway.start({
     localSecret: keyStore.get(),
     port,
     audit,
-    accountId: web ? a.id : null,
+    accountId: a.id,
     reserve,
     ready: () =>
-      !web ||
       !!(
         browser &&
         !browser.isDestroyed() &&
         !browser.webContents.isLoadingMainFrame() &&
         browser.webContents.getURL().startsWith("https://muse.ai/")
       ),
-    onPause: (code) => {
-      note = `上游 ${code} · API 已暂停，请人工检查后重启`;
-      if (apiInfo) apiInfo.paused = true;
-      send();
-    },
-    upstream: arg.upstream,
-    token: arg.token,
-    chat: web
-      ? (...args) => require("./webchat")(browser.webContents, ...args)
-      : null,
+    chat: (...args) => require("./webchat")(browser.webContents, ...args),
   });
   try {
-    if (web) {
-      browser = apiWindow = new BrowserWindow({
-        width: 960,
-        height: 760,
-        autoHideMenuBar: true,
-        webPreferences: {
-          ...prefs,
-          backgroundThrottling: false,
-          session: partition(a.id),
-        },
-      });
-      secure(browser.webContents);
-      browser.on("page-title-updated", (e) => e.preventDefault());
-      browser.setTitle("Muse API · " + a.name + " · 请使用专用空白会话");
-      browser.on("closed", () => {
-        if (apiWindow === browser) stopApi();
-      });
-      browser.loadURL("https://muse.ai/").catch(() => {});
-    }
-    apiInfo = {
-      port,
-      id: web ? a.id : null,
-      label: web ? "网页 · " + a.name : "上游转发",
-    };
+    browser = apiWindow = new BrowserWindow({
+      width: 960,
+      height: 760,
+      autoHideMenuBar: true,
+      webPreferences: {
+        ...prefs,
+        backgroundThrottling: false,
+        session: partition(a.id),
+      },
+    });
+    secure(browser.webContents);
+    browser.on("page-title-updated", (e) => e.preventDefault());
+    browser.setTitle("Muse API · " + a.name + " · 请使用专用空白会话");
+    browser.on("closed", () => {
+      if (apiWindow === browser) stopApi();
+    });
+    browser.loadURL("https://muse.ai/").catch(() => {});
+    apiInfo = { port, id: a.id, label: "内置 · " + a.name };
     send();
     return true;
   } catch (e) {
@@ -380,7 +363,7 @@ async function action(e, op, arg) {
           cancelId: 0,
           message: "重置本机 API 密钥？",
           detail:
-            "旧密钥将永久失效。请重新启动 API 并更新所有客户端。不会改变上游密钥或账号数据。",
+            "旧密钥将永久失效。请重新启动 API 并更新所有客户端。不会改变账号数据。",
         }) !== 1
       )
         return false;
