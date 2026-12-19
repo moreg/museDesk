@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Muse Desk</title>
+  <defs>
+    <linearGradient id="base" x2="65%" y2="100%">
+      <stop stop-color="#8971ff"/>
+      <stop offset="1" stop-color="#4025bf"/>
+    </linearGradient>
+    <linearGradient id="fold">
+      <stop stop-color="#6383ea"/>
+      <stop offset="1" stop-color="#92fff1"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="31" fill="url(#base)"/>
+  <path fill="#92fff1" d="M61 51 92 28Q100 22 106 30V88Q106 98 96 98H85V56L61 75Z"/>
+  <path fill="url(#fold)" d="M64 52 86 33Q85 39 85 56L70 73Q64 80 57 73L47 62Z"/>
+  <path fill="#fff" d="M22 98V36Q22 20 36 29L70 62Q77 69 81 60L71 74Q64 81 57 74L43 60V88Q43 98 33 98Z"/>
+</svg>

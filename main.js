@@ -117,6 +117,7 @@ async function startApi(arg) {
   });
   try {
     browser = apiWindow = new BrowserWindow({
+      icon: path.join(__dirname, "assets", "icon.png"),
       width: 960,
       height: 760,
       autoHideMenuBar: true,
@@ -547,6 +548,7 @@ else
       }
       settings = !state.home;
       win = new BrowserWindow({
+        icon: path.join(__dirname, "assets", "icon.png"),
         width: 1280,
         height: 840,
         minWidth: 900,

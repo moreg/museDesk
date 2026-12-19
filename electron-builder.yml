@@ -13,10 +13,13 @@ files:
   - records.js
   - ui.js
   - index.html
+  - assets/icon.svg
+  - assets/icon.png
 extraFiles:
   - README.md
   - example.csv
 win:
+  icon: assets/icon.ico
   executableName: MuseDesk
   target: [nsis, zip]
   artifactName: MuseDesk-${version}-win-${arch}.${ext}
