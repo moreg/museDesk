@@ -26,7 +26,11 @@ $("new").onclick = () => {
 $("auto").onchange = () => run("auto");
 $("site").onsubmit = (e) => {
   e.preventDefault();
-  run("save", { home: $("home").value, minutes: $("minutes").value });
+  run("save", {
+    home: $("home").value,
+    minutes: $("minutes").value,
+    limit: $("limit").value,
+  });
 };
 $("add").onsubmit = (e) => {
   e.preventDefault();
@@ -84,7 +88,7 @@ function render(s) {
   $("api").hidden = !apiPage;
   $("apiOpen").textContent = s.apiInfo ? "API ●" : "API";
   $("apiStatus").textContent = s.apiInfo
-    ? "运行中 · " + s.apiInfo.label
+    ? (s.apiInfo.paused ? "已暂停 · " : "运行中 · ") + s.apiInfo.label
     : "未启动 · 当前账号：" +
       (s.accounts.find((a) => a.id === s.current)?.name || "无");
   $("apiForm").hidden = !!s.apiInfo;
@@ -101,6 +105,7 @@ function render(s) {
   ) {
     $("home").value = s.home;
     $("minutes").value = s.minutes;
+    $("limit").value = s.limit;
     if (creating && !prev?.creating) {
       $("name").value = "";
       $("name").focus();
@@ -115,11 +120,12 @@ function render(s) {
   $("reload").textContent = s.loading ? "×" : "↻";
   const n = s.accounts.filter((a) => a.enabled).length;
   $("count").textContent =
-    `账号 ${s.accounts.length} · 保活 ${n} · 已加载 ${s.loaded}/3`;
+    `账号 ${s.accounts.length} · 勾选 ${n} · 已加载 ${s.loaded}/3`;
   $("import").disabled = s.busy;
   $("auto").checked = s.auto;
   $("auto").disabled = s.busy || (!n && !s.auto);
   $("batch").disabled = !n || s.busy;
+  $("usage").textContent = `今日 API POST ${s.used}/${s.limit}`;
   $("note").textContent = s.note;
   $("next").textContent = s.next
     ? `下次访问 ${time(s.next)}`
@@ -146,7 +152,9 @@ function render(s) {
     check.disabled = del.disabled = s.busy;
     check.onchange = () => run("toggle", a.id);
     open.firstChild.textContent = a.name;
-    open.lastChild.textContent = r ? `${time(r.time)} ${r.text}` : "未检测";
+    open.lastChild.textContent = r
+      ? `${time(r.time)} ${r.text}`
+      : a.warning || "未检测";
     if (r?.ok) open.lastChild.className = "ok";
     open.onclick = () => run("switch", a.id);
     del.onclick = () => run("remove", a.id);

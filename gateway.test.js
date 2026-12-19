@@ -45,3 +45,42 @@ test("gateway", async (t) => {
   });
   assert.equal((await response.json()).choices[0].message.content, "你好");
 });
+test("local budget and upstream pause", async (t) => {
+  const gw = require("./gateway")();
+  let n = 0,
+    allowed = false,
+    code;
+  const up = http.createServer((req, res) => {
+    n++;
+    res.writeHead(429);
+    res.end("limited");
+  });
+  await new Promise((ok) => up.listen(0, "127.0.0.1", ok));
+  t.after(() => {
+    gw.stop();
+    up.close();
+  });
+  const key = await gw.start({
+    port: 28613,
+    upstream: "http://127.0.0.1:" + up.address().port,
+    token: "test",
+    reserve: () => allowed,
+    onPause: (s) => (code = s),
+  });
+  const call = async () => {
+    const r = await fetch("http://127.0.0.1:28613/v1/responses", {
+      method: "POST",
+      headers: { authorization: "Bearer " + key },
+      body: "{}",
+    });
+    await r.text();
+    return r.status;
+  };
+  assert.equal(await call(), 429);
+  assert.equal(n, 0);
+  allowed = true;
+  assert.equal(await call(), 429);
+  assert.equal(code, 429);
+  assert.equal(await call(), 503);
+  assert.equal(n, 1);
+});

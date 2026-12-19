@@ -210,11 +210,17 @@
       <small id="error"></small>
       <footer>
         <div>
-          <strong>批量保活</strong
+          <strong>批量检查</strong
           ><label><input id="auto" type="checkbox" />自动</label>
         </div>
         <button class="primary" id="batch" data-op="batch">立即执行</button
-        ><small id="note"></small><small id="next"></small>
+        ><button
+          data-op="halt"
+          style="margin: 0; color: #aa233c; background: #ffe7e9"
+        >
+          停止检查和 API</button
+        ><small id="usage"></small><small id="note"></small
+        ><small id="next"></small>
       </footer>
     </aside>
     <main>
@@ -287,8 +293,17 @@
               id="minutes"
           /></label>
           <p>
-            仅在应用运行时访问所选账号的首页，不自动发送消息。更改地址会关闭当前网页。
+            保存设置会关闭定时检查，更改地址会关闭当前网页。限额为两个模式共享，按电脑本地日期重置。
           </p>
+          <label
+            >本机 API 每日 POST 上限<input
+              id="limit"
+              type="number"
+              required
+              min="1"
+              max="10000"
+          /></label>
+          <p></p>
           <button class="primary">保存设置</button>
           <button type="button" id="cancel" data-op="cancel">取消</button>
         </form>

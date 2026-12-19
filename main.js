@@ -27,6 +27,43 @@ const prefs = {
   nodeIntegration: false,
   webSecurity: true,
 };
+let batchControl;
+function confirmChecks(auto) {
+  const n = state.accounts.filter((a) => a.enabled).length;
+  return (
+    n > 0 &&
+    dialog.showMessageBoxSync(win, {
+      type: "question",
+      buttons: ["取消", "确认"],
+      defaultId: 0,
+      cancelId: 0,
+      message: `${auto ? "启用定时检查" : "立即检查"} ${n} 个账号？`,
+      detail: `包括其他分页和搜索隐藏的勾选项。逐一访问首页，不保证续期。${auto ? `每轮结束 ${state.minutes} 分钟后再运行，重启后关闭。` : ""}`,
+    }) === 1
+  );
+}
+function halt(reason) {
+  state.auto = false;
+  clearTimeout(timer);
+  next = 0;
+  batchControl?.abort();
+  note = reason;
+  stopApi();
+  save();
+  send();
+}
+function today() {
+  return new Date().toLocaleDateString("sv-SE");
+}
+function reserve() {
+  const date = today();
+  if (state.usage?.date !== date) state.usage = { date, count: 0 };
+  if (state.usage.count >= state.limit) return false;
+  state.usage.count++;
+  save();
+  send();
+  return true;
+}
 const gateway = require("./gateway")();
 let apiWindow,
   apiInfo = null;
@@ -48,6 +85,20 @@ async function startApi(arg) {
   let browser;
   const key = await gateway.start({
     port,
+    reserve,
+    ready: () =>
+      !web ||
+      !!(
+        browser &&
+        !browser.isDestroyed() &&
+        !browser.webContents.isLoadingMainFrame() &&
+        browser.webContents.getURL().startsWith("https://muse.ai/")
+      ),
+    onPause: (code) => {
+      note = `上游 ${code} · API 已暂停，请人工检查后重启`;
+      if (apiInfo) apiInfo.paused = true;
+      send();
+    },
     upstream: arg.upstream,
     token: arg.token,
     chat: web
@@ -96,6 +147,7 @@ function send() {
   win.webContents.send("state", {
     ...state,
     loaded: views.size,
+    used: state.usage?.date === today() ? state.usage.count : 0,
     apiInfo,
     settings,
     busy,
@@ -214,6 +266,8 @@ async function batch() {
     return;
   }
   busy = true;
+  batchControl = new AbortController();
+  const { signal } = batchControl;
   schedule();
   let count = 0,
     ok = 0;
@@ -221,24 +275,34 @@ async function batch() {
     for (const a of list) {
       note = `正在访问 ${++count}/${list.length}`;
       send();
-      const r = await check(partition(a.id), state.home);
+      const r = await check(partition(a.id), state.home, signal);
+      signal.throwIfAborted();
+      if (r.pause) {
+        a.enabled = false;
+        a.warning = r.text;
+        save();
+      }
       results.set(a.id, { ...r, time: Date.now() });
       if (r.ok) ok++;
       if (r.stop) {
-        state.auto = false;
-        save();
-        note = "站点限流，已停止自动保活";
+        halt(`${r.text} · 已停止检查和 API`);
         return;
       }
       if (count < list.length) {
         send();
-        await new Promise((resolve) => setTimeout(resolve, 2000));
+        await require("node:timers/promises").setTimeout(2000, null, {
+          signal,
+        });
       }
     }
     note = `可访问 ${ok}/${count} · 不代表已登录`;
   } catch (e) {
-    note = e.message;
+    if (!signal.aborted) {
+      state.auto = false;
+      note = "批量检查异常，已暂停";
+    }
   } finally {
+    batchControl = null;
     busy = false;
     schedule();
   }
@@ -257,6 +321,8 @@ async function action(e, op, arg) {
   )
     throw Error("请等待本次保活结束");
   switch (op) {
+    case "halt":
+      return halt("已停止定时、批量检查和本机 API");
     case "apiStart":
       return startApi(arg);
     case "apiStop":
@@ -293,6 +359,11 @@ async function action(e, op, arg) {
         results.clear();
         state.home = home;
       }
+      const limit = Number(arg.limit ?? state.limit);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 10000)
+        throw Error("每日上限应为 1–10000");
+      state.limit = limit;
+      state.auto = false;
       state.minutes = minutes;
       settings = false;
       break;
@@ -332,17 +403,26 @@ async function action(e, op, arg) {
       }
       return;
     case "toggle":
-      if (row) row.enabled = !row.enabled;
+      if (row) {
+        row.enabled = !row.enabled;
+        if (row.enabled) {
+          delete row.warning;
+          results.delete(row.id);
+        }
+        state.auto = false;
+      }
       save();
       schedule();
       return;
     case "auto":
-      state.auto = !state.auto;
+      state.auto = !state.auto && confirmChecks(true);
       save();
       schedule();
       return;
     case "batch":
-      return batch();
+      if (!busy && confirmChecks(false)) return batch();
+      send();
+      return;
     case "remove": {
       if (row && apiInfo?.id === row.id) throw Error("请先停止此账号的 API");
       if (
@@ -404,6 +484,13 @@ else
           };
       if (!state.home && !state.accounts.length)
         state.home = "https://muse.ai/";
+      state.auto = false;
+      state.limit ??= 50;
+      if (!state.guarded) {
+        for (const a of state.accounts) a.enabled = false;
+        state.guarded = true;
+        save();
+      }
       settings = !state.home;
       win = new BrowserWindow({
         width: 1280,

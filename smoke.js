@@ -41,7 +41,15 @@ app.once("browser-window-created", (_, win) =>
       assert.notEqual(a.webContents.session, b.webContents.session);
       await js(`desk.run('switch',prev.accounts[0].id)`);
       assert.equal(win.contentView.children[0], a);
+      assert.equal(await js("prev.accounts.some(a=>a.enabled)"), false);
+      await js(`desk.run('toggle',prev.accounts[0].id)`);
+      await js(`desk.run('toggle',prev.accounts[1].id)`);
+      require("electron").dialog.showMessageBoxSync = () => 0;
       await js(`desk.run('batch')`);
+      assert.equal(await js("Object.keys(prev.results).length"), 0);
+      require("electron").dialog.showMessageBoxSync = () => 1;
+      await js(`desk.run('batch')`);
+      assert.equal(await js("prev.accounts[1].enabled"), false);
       console.log(await js("prev.note"));
       assert.equal(await js("Object.keys(prev.results).length"), 2);
       assert.equal(await js("prev.results[prev.current].ok"), true);
@@ -52,11 +60,17 @@ app.once("browser-window-created", (_, win) =>
       await js(`desk.run('add','C')`);
       await js(`desk.run('add','D')`);
       assert.equal(await js("prev.loaded"), 3);
+      if(!previous.isDestroyed())await require("node:events").once(previous,"destroyed");
       assert.equal(previous.isDestroyed(), true);
       await js(`desk.run('switch',prev.accounts[0].id)`);
       await js(`$('apiOpen').click()`);
       assert.equal(await js(`$('api').hidden`), false);
       const key = await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      const apiView = BrowserWindow.getAllWindows().find(
+        (w) => w !== win,
+      ).webContents;
+      if (apiView.isLoading())
+        await require("node:events").once(apiView, "did-finish-load");
       const base = "http://127.0.0.1:28611/v1";
       const headers = { Authorization: "Bearer " + key };
       assert.equal((await fetch(base + "/models")).status, 401);
@@ -73,7 +87,15 @@ app.once("browser-window-created", (_, win) =>
       const text = await r.text();
       assert.match(text, /hello/);
       assert.match(text, /DONE/);
-      await js(`desk.run('apiStop')`);
+      assert.equal(await js("prev.used"), 1);
+      await js(`desk.run('toggle',prev.accounts[1].id)`);
+      await js(`desk.run('auto')`);
+      assert.equal(await js("prev.auto"), true);
+      await js(`Promise.all([desk.run('batch'),desk.run('halt')])`);
+      assert.equal(
+        await js("!!(prev.apiInfo||prev.auto||prev.busy||prev.next)"),
+        false,
+      );
       console.log("SMOKE OK");
       app.exit(0);
     } catch (e) {

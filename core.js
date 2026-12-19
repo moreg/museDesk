@@ -8,16 +8,18 @@ function address(raw) {
 function profile(name) {
   name = name.trim();
   if (!name || name.length > 32) throw Error("账号备注需要 1–32 个字");
-  return { name, id: randomUUID(), enabled: true };
+  return { name, id: randomUUID(), enabled: false };
 }
-async function check(session, url) {
+async function check(session, url, cancel) {
   try {
     const r = await session.fetch(url, {
       method: "GET",
       credentials: "include",
       redirect: "manual",
       cache: "no-store",
-      signal: AbortSignal.timeout(15000),
+      signal: cancel
+        ? AbortSignal.any([cancel, AbortSignal.timeout(15000)])
+        : AbortSignal.timeout(15000),
     });
     if (
       r.ok &&
@@ -42,10 +44,16 @@ async function check(session, url) {
         .replace(/<[^>]*>/g, " ")
         .replace(/\s+/g, " ");
       if (
+        /verify you are human|security check required|请完成人机验证|请完成安全验证/i.test(
+          text,
+        )
+      )
+        return { text: "请人工验证", ok: false, stop: true, pause: true };
+      if (
         /Log in or create an account/i.test(text) &&
         /Mobile number or email/i.test(text)
       )
-        return { text: "疑似登录页", ok: false };
+        return { text: "疑似登录页", ok: false, pause: true };
     } else if (r.body) await r.body.cancel().catch(() => {});
     return {
       text: r.ok
@@ -56,9 +64,11 @@ async function check(session, url) {
             ? "发生跳转"
             : `HTTP ${r.status}`,
       ok: r.ok,
-      stop: r.status === 429,
+      stop: [403, 429].includes(r.status),
+      pause: [401, 403].includes(r.status),
     };
   } catch {
+    cancel?.throwIfAborted();
     return { text: "连接失败", ok: false };
   }
 }

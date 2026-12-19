@@ -12,7 +12,15 @@ function gateway() {
     server = null;
     key = null;
   }
-  async function start({ port, upstream, token, chat }) {
+  async function start({
+    port,
+    upstream,
+    token,
+    chat,
+    reserve = () => true,
+    ready = () => true,
+    onPause = () => {},
+  }) {
     if (server) throw Error("请先停止 API");
     if (!Number.isInteger(port) || port < 1024 || port > 65535)
       throw Error("端口范围 1024–65535");
@@ -32,6 +40,7 @@ function gateway() {
       upstream = u.href.replace(/\/+$/, "").replace(/\/v1$/, "");
     }
     const secret = "md_" + randomBytes(24).toString("hex");
+    let paused = false;
     const srv = http.createServer(async (req, res) => {
       const fail = (status, message) => {
         if (res.headersSent) return res.destroy();
@@ -64,6 +73,7 @@ function gateway() {
           ))
       )
         return fail(404, "当前模式不提供此接口");
+      if (paused) return fail(503, "上游鉴权异常或限流，请人工确认后重启服务");
       const ac = new AbortController(),
         signal = AbortSignal.any([ac.signal, AbortSignal.timeout(720000)]);
       res.on("close", () => ac.abort());
@@ -79,6 +89,7 @@ function gateway() {
             "idempotency-key",
           ])
             if (h[k]) headers[k] = h[k];
+          if (post && !reserve()) return fail(429, "已达到本机每日 POST 上限");
           const resp = await fetch(upstream + url, {
             method,
             headers,
@@ -94,6 +105,10 @@ function gateway() {
             "retry-after",
           ])
             if (resp.headers.has(k)) res.setHeader(k, resp.headers.get(k));
+          if ([401, 403, 429].includes(resp.status) && server === srv) {
+            paused = true;
+            onPause(resp.status);
+          }
           res.writeHead(resp.status);
           if (resp.body) await pipeline(resp.body, res);
           else res.end();
@@ -161,6 +176,8 @@ function gateway() {
           );
         }
         let content = "";
+        if (!ready()) return fail(503, "请等待网页加载完成并确认已登录");
+        if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
         await chat(prompt, signal, (text) => {
           if (data.stream)
             chunk(
@@ -202,6 +219,10 @@ function gateway() {
       await new Promise((ok, no) =>
         srv.once("error", no).listen(port, host, ok),
       );
+      if (server !== srv) {
+        srv.close();
+        throw Error("已取消启动");
+      }
       key = secret;
       return key;
     } catch (e) {

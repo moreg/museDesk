@@ -15,12 +15,13 @@ test("profiles", () => {
   assert.throws(() => profile("  "));
 });
 test("batch status", async () => {
-  for (const status of [200, 302, 401, 429]) {
+  for (const status of [200, 302, 401, 403, 429]) {
     const result = await check(
       { fetch: async () => new Response("", { status }) },
       "https://example.org",
     );
+    assert.equal(result.pause, [401, 403].includes(status));
     assert.equal(result.ok, status === 200);
-    assert.equal(result.stop, status === 429);
+    assert.equal(result.stop, [403, 429].includes(status));
   }
 });
