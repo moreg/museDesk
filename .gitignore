@@ -9,3 +9,6 @@ accounts.json*
 Partitions/
 Cookies*
 userData/
+
+*.sqlite
+*.sqlite-*

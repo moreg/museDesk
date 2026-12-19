@@ -60,7 +60,8 @@ app.once("browser-window-created", (_, win) =>
       await js(`desk.run('add','C')`);
       await js(`desk.run('add','D')`);
       assert.equal(await js("prev.loaded"), 3);
-      if(!previous.isDestroyed())await require("node:events").once(previous,"destroyed");
+      if (!previous.isDestroyed())
+        await require("node:events").once(previous, "destroyed");
       assert.equal(previous.isDestroyed(), true);
       await js(`desk.run('switch',prev.accounts[0].id)`);
       await js(`$('apiOpen').click()`);
@@ -75,6 +76,8 @@ app.once("browser-window-created", (_, win) =>
       const headers = { Authorization: "Bearer " + key };
       assert.equal((await fetch(base + "/models")).status, 401);
       assert.equal((await fetch(base + "/models", { headers })).status, 200);
+      const bound = await js("prev.accounts[0].id");
+      await js(`desk.run('switch',prev.accounts[1].id)`);
       const r = await fetch(base + "/chat/completions", {
         method: "POST",
         headers,
@@ -85,6 +88,18 @@ app.once("browser-window-created", (_, win) =>
         }),
       });
       const text = await r.text();
+      assert.equal(r.headers.get("x-muse-account-id"), bound);
+      const rid = r.headers.get("x-muse-request-id");
+      assert.match(rid, /^req_/);
+      const log = await js(`desk.run('history',{id:'${rid}'})`);
+      assert.equal(log.rows[0].account, bound);
+      assert.equal(log.summary.ok, 1);
+      await js(`$('historyOpen').click()`);
+      await js("loadHistory()");
+      assert.equal(
+        await js(`$('historyRows').textContent.includes('${rid}')`),
+        true,
+      );
       assert.match(text, /hello/);
       assert.match(text, /DONE/);
       assert.equal(await js("prev.used"), 1);

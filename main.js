@@ -27,7 +27,22 @@ const prefs = {
   nodeIntegration: false,
   webSecurity: true,
 };
-let batchControl;
+let batchControl,
+  audit,
+  auditTimer,
+  revision = 0,
+  statistics = {},
+  statsDay;
+function auditChanged(error) {
+  if (error) note = error;
+  if (auditTimer) return;
+  auditTimer = setTimeout(() => {
+    auditTimer = null;
+    statsDay = null;
+    revision++;
+    send();
+  }, 150);
+}
 function confirmChecks(auto) {
   const n = state.accounts.filter((a) => a.enabled).length;
   return (
@@ -85,6 +100,8 @@ async function startApi(arg) {
   let browser;
   const key = await gateway.start({
     port,
+    audit,
+    accountId: web ? a.id : null,
     reserve,
     ready: () =>
       !web ||
@@ -144,7 +161,13 @@ function save() {
 function send() {
   if (!win || win.isDestroyed()) return;
   const w = active?.webContents;
+  if (statsDay !== today()) {
+    statsDay = today();
+    statistics = audit.stats(statsDay);
+  }
   win.webContents.send("state", {
+    statistics,
+    revision,
     ...state,
     loaded: views.size,
     used: state.usage?.date === today() ? state.usage.count : 0,
@@ -323,6 +346,17 @@ async function action(e, op, arg) {
   switch (op) {
     case "halt":
       return halt("已停止定时、批量检查和本机 API");
+    case "history":
+      return audit.query(arg);
+    case "exportHistory": {
+      const dest = await dialog.showSaveDialog(win, {
+        defaultPath: `MuseDesk-${today()}.csv`,
+        filters: [{ name: "CSV", extensions: ["csv"] }],
+      });
+      if (dest.canceled) return false;
+      await fs.promises.writeFile(dest.filePath, audit.csv(arg), "utf8");
+      return true;
+    }
     case "apiStart":
       return startApi(arg);
     case "apiStop":
@@ -485,6 +519,10 @@ else
       if (!state.home && !state.accounts.length)
         state.home = "https://muse.ai/";
       state.auto = false;
+      audit = require("./audit")(
+        path.join(app.getPath("userData"), "calls.sqlite"),
+        auditChanged,
+      );
       state.limit ??= 50;
       if (!state.guarded) {
         for (const a of state.accounts) a.enabled = false;

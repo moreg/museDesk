@@ -1,4 +1,7 @@
 const $ = (id) => document.getElementById(id);
+let historyOpen = false,
+  historyPage = 0,
+  seq = 0;
 let adding = false,
   prev;
 async function run(op, arg) {
@@ -14,11 +17,13 @@ document.querySelectorAll("[data-op]").forEach(
   (el) =>
     (el.onclick = () => {
       apiPage = false;
+      historyOpen = false;
       adding = false;
       run(el.dataset.op);
     }),
 );
 $("new").onclick = () => {
+  historyOpen = false;
   apiPage = false;
   adding = true;
   run("settings");
@@ -38,6 +43,7 @@ $("add").onsubmit = (e) => {
 };
 let apiPage = false;
 $("apiOpen").onclick = () => {
+  historyOpen = false;
   adding = false;
   apiPage = true;
   run("settings");
@@ -82,9 +88,19 @@ $("after").onclick = () => {
 function render(s) {
   if (!s) return;
   if (!s.settings) {
+    historyOpen = false;
     adding = false;
     apiPage = false;
   }
+  $("history").hidden = !historyOpen;
+  if (
+    historyOpen &&
+    (prev?.revision !== s.revision ||
+      !prev?.settings ||
+      !prev?.historyOpen ||
+      prev?.accounts.length !== s.accounts.length)
+  )
+    loadHistory();
   $("api").hidden = !apiPage;
   $("apiOpen").textContent = s.apiInfo ? "API ●" : "API";
   $("apiStatus").textContent = s.apiInfo
@@ -95,7 +111,7 @@ function render(s) {
   $("running").hidden = !s.apiInfo;
   if (s.apiInfo) $("base").value = `http://127.0.0.1:${s.apiInfo.port}/v1`;
   const creating = !!s.home && (adding || (!s.settings && !s.current));
-  $("config").hidden = apiPage || !s.settings || creating;
+  $("config").hidden = historyOpen || apiPage || !s.settings || creating;
   $("create").hidden = !creating;
   if (
     !prev ||
@@ -111,7 +127,7 @@ function render(s) {
       $("name").focus();
     }
   }
-  prev = { ...s, creating };
+  prev = { ...s, creating, historyOpen };
   $("cancel").hidden = !s.home;
   $("new").disabled = !s.home || s.busy;
   $("url").textContent = s.url || "尚未设置网址";
@@ -156,6 +172,17 @@ function render(s) {
       ? `${time(r.time)} ${r.text}`
       : a.warning || "未检测";
     if (r?.ok) open.lastChild.className = "ok";
+    const stat = s.statistics[a.id],
+      hint = document.createElement("small");
+    hint.textContent = `${stat?.busy ? "处理中 · " : s.apiInfo?.id === a.id ? "API 绑定 · " : ""}今日 ${stat?.today || 0} / 累计 ${stat?.total || 0}`;
+    if (stat) {
+      hint.title = `成功 ${stat.ok} · 失败或中断 ${stat.failed} · 平均 ${stat.avg ?? "—"} ms`;
+      const last = document.createElement("small");
+      last.textContent = "最近 " + new Date(stat.last).toLocaleString("zh-CN");
+      open.append(last);
+    }
+    open.append(hint);
+    open.title = a.id;
     open.onclick = () => run("switch", a.id);
     del.onclick = () => run("remove", a.id);
     list.append(row);
@@ -164,3 +191,112 @@ function render(s) {
 }
 desk.listen(render);
 run("ready");
+function filters() {
+  return {
+    account: $("byAccount").value,
+    day: $("byDay").value,
+    kind: $("byKind").value,
+    status: $("byStatus").value,
+    id: $("byId").value.trim(),
+    page: historyPage,
+  };
+}
+function options(el, title, values) {
+  const val = el.value;
+  el.replaceChildren(new Option(title, ""));
+  for (const [id, name] of values) el.add(new Option(name, id));
+  el.value = val;
+}
+async function loadHistory() {
+  const stamp = ++seq;
+  try {
+    const data = await desk.run("history", filters());
+    if (!historyOpen || stamp !== seq) return;
+    const names = new Map(prev.accounts.map((a) => [a.id, a.name]));
+    const label = (id) =>
+      id === "local"
+        ? "本机 · 未调用"
+        : id === "unknown"
+          ? "上游未提供"
+          : id.startsWith("up_")
+            ? "上游 " + id.slice(3, 13)
+            : `${names.get(id) || "已移除"} · ${id.slice(0, 8)}`;
+    options(
+      $("byAccount"),
+      "全部账号",
+      data.accounts.map((id) => [id, label(id)]),
+    );
+    options(
+      $("byKind"),
+      "全部类型",
+      data.kinds.map((k) => [k, k]),
+    );
+    const t = data.summary;
+    historyPage = data.page;
+    $("summary").textContent =
+      `共 ${t.total} 次　成功 ${t.ok}　失败或中断 ${t.failed}　进行中 ${t.busy}　平均 ${t.avg ?? "—"} ms${t.last ? "　最近 " + new Date(t.last).toLocaleString("zh-CN") : ""}`;
+    const body = $("historyRows");
+    body.replaceChildren();
+    for (const r of data.rows) {
+      const tr = body.insertRow();
+      const cell = (v) => {
+        const c = tr.insertCell();
+        c.textContent = v;
+        return c;
+      };
+      cell(new Date(r.started).toLocaleString("zh-CN"));
+      cell(label(r.account)).title = r.account;
+      cell(r.method + " " + r.kind);
+      const status = cell(
+        r.status +
+          " " +
+          (r.code ?? "") +
+          (r.detail && !r.detail.startsWith("HTTP ") ? " · " + r.detail : ""),
+      );
+      status.className =
+        r.status === "成功" ? "ok" : r.status === "进行中" ? "pending" : "bad";
+      cell(r.ms == null ? "—" : r.ms + " ms");
+      cell(r.id);
+    }
+    const pages = Math.max(1, Math.ceil(t.total / 30));
+    $("historyPage").textContent = `${data.page + 1}/${pages}`;
+    $("olderBack").disabled = !data.page;
+    $("olderNext").disabled = data.page + 1 >= pages;
+  } catch (e) {
+    $("error").textContent = e.message;
+  }
+}
+$("historyOpen").onclick = () => {
+  historyOpen = true;
+  apiPage = adding = false;
+  run("settings");
+  if (prev?.historyOpen) loadHistory();
+};
+for (const id of ["byAccount", "byDay", "byStatus", "byKind", "byId"])
+  $(id).oninput = () => {
+    historyPage = 0;
+    loadHistory();
+  };
+$("resetFilters").onclick = () => {
+  for (const id of ["byAccount", "byDay", "byStatus", "byKind", "byId"])
+    $(id).value = "";
+  historyPage = 0;
+  loadHistory();
+};
+$("olderBack").onclick = () => {
+  historyPage--;
+  loadHistory();
+};
+$("olderNext").onclick = () => {
+  historyPage++;
+  loadHistory();
+};
+$("exportHistory").onclick = async () => {
+  try {
+    $("exportTip").textContent = (await desk.run("exportHistory", filters()))
+      ? "已导出全部筛选结果"
+      : "已取消";
+  } catch {
+    $("exportTip").textContent = "导出失败，请检查保存路径";
+  }
+};

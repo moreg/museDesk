@@ -14,6 +14,8 @@ function gateway() {
   }
   async function start({
     port,
+    audit,
+    accountId,
     upstream,
     token,
     chat,
@@ -42,7 +44,9 @@ function gateway() {
     const secret = "md_" + randomBytes(24).toString("hex");
     let paused = false;
     const srv = http.createServer(async (req, res) => {
+      let entry;
       const fail = (status, message) => {
+        entry?.error(status === 502 ? "服务连接或生成异常" : message);
         if (res.headersSent) return res.destroy();
         res.writeHead(status, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: { message } }));
@@ -73,6 +77,11 @@ function gateway() {
           ))
       )
         return fail(404, "当前模式不提供此接口");
+      try {
+        entry = audit?.begin(req, res, chat ? "web" : "proxy");
+      } catch {
+        return fail(503, "无法创建调用记录");
+      }
       if (paused) return fail(503, "上游鉴权异常或限流，请人工确认后重启服务");
       const ac = new AbortController(),
         signal = AbortSignal.any([ac.signal, AbortSignal.timeout(720000)]);
@@ -98,6 +107,7 @@ function gateway() {
             signal,
             redirect: "error",
           });
+          entry?.upstream(resp.headers.get("x-muse-account-id"));
           for (const k of [
             "content-type",
             "content-range",
@@ -178,6 +188,7 @@ function gateway() {
         let content = "";
         if (!ready()) return fail(503, "请等待网页加载完成并确认已登录");
         if (!reserve()) return fail(429, "已达到本机每日 POST 上限");
+        if (accountId) entry?.web(accountId);
         await chat(prompt, signal, (text) => {
           if (data.stream)
             chunk(

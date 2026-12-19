@@ -186,6 +186,69 @@
       #count {
         margin-top: 20px;
       }
+      #history {
+        max-width: none;
+        margin: 16px;
+        padding: 20px;
+        overflow: auto;
+      }
+      #history select,
+      #history input {
+        padding: 7px;
+        margin: 0;
+        width: auto;
+        max-width: 190px;
+        border: 1px solid #dce1ef;
+        border-radius: 7px;
+        background: white;
+      }
+      #history table {
+        border-collapse: collapse;
+        font-size: 13px;
+        width: 100%;
+      }
+      #history td,
+      #history th {
+        text-align: left;
+        border-bottom: 1px solid #eee;
+        padding: 9px;
+        overflow-wrap: anywhere;
+      }
+      #history th {
+        white-space: nowrap;
+      }
+      #history td:nth-child(2) {
+        min-width: 100px;
+      }
+      #history td:last-child {
+        font: 11px monospace;
+        min-width: 100px;
+        user-select: all;
+      }
+      #summary {
+        padding: 12px;
+        color: #4538a8;
+        background: #f2f0ff;
+        border-radius: 9px;
+      }
+      #history .tools {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+      #history h2 {
+        margin: 0 0 12px;
+      }
+      #historyOpen {
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      #history .bad {
+        color: #b12142;
+      }
+      #history .pending {
+        color: #825e00;
+      }
     </style>
   </head>
   <body>
@@ -229,8 +292,50 @@
         ><button id="forward" data-op="forward" title="前进">→</button
         ><button id="reload" data-op="reload" title="刷新 / 停止">↻</button
         ><button data-op="home" title="返回 Muse 首页">⌂</button
-        ><span id="url"></span>
+        ><span id="url"></span><button id="historyOpen">调用记录</button>
       </header>
+      <section hidden id="history">
+        <h2>API 调用记录 <button data-op="cancel">返回</button></h2>
+        <div class="tools">
+          <select id="byAccount" aria-label="按账号筛选"></select
+          ><input type="date" id="byDay" aria-label="日期" /><select
+            id="byKind"
+            aria-label="请求类型"
+          ></select
+          ><select id="byStatus" aria-label="状态">
+            <option value="">全部状态</option>
+            <option>进行中</option>
+            <option>成功</option>
+            <option>失败</option>
+            <option>中断</option></select
+          ><input
+            type="search"
+            id="byId"
+            placeholder="粘贴完整请求 ID"
+          /><button id="resetFilters">重置</button
+          ><button class="primary" id="exportHistory">导出 CSV</button>
+        </div>
+        <p id="summary"></p>
+        <small
+          >网页模式显示绑定的本地档案；转发模式仅显示上游返回的匿名编号。成功表示
+          HTTP 请求完成，不代表异步任务出片。点击请求 ID 可选中复制。</small
+        >
+        <table>
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>账号</th>
+              <th>请求</th>
+              <th>状态</th>
+              <th>耗时</th>
+              <th>请求 ID</th>
+            </tr>
+          </thead>
+          <tbody id="historyRows"></tbody>
+        </table>
+        <button id="olderBack">上一页</button><span id="historyPage"></span
+        ><button id="olderNext">下一页</button><small id="exportTip"></small>
+      </section>
       <section hidden id="api" style="margin: 18px auto; padding: 22px">
         <h2>本机 API 反代</h2>
         <p id="apiStatus"></p>
