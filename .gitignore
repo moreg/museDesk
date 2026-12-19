@@ -1,0 +1,11 @@
+node_modules/
+dist/
+out/
+*.zip
+*.exe
+*.log
+.env*
+accounts.json*
+Partitions/
+Cookies*
+userData/
