@@ -55,6 +55,7 @@ $("mode").onchange = () => {
 $("apiForm").onsubmit = async (e) => {
   e.preventDefault();
   $("startApi").disabled = true;
+  $("tip").textContent = "";
   await run("apiStart", {
     port: $("port").value,
     mode: $("mode").value,
@@ -70,7 +71,15 @@ $("copyKey").onclick = async () => {
 };
 $("stopApi").onclick = () => {
   run("apiStop");
-  $("tip").textContent = "已停止，旧密钥失效。";
+  $("tip").textContent = "已停止。再次启动将复用本机密钥。";
+};
+$("resetKey").onclick = async () => {
+  try {
+    if (await desk.run("resetKey"))
+      $("tip").textContent = "密钥已重置。请启动 API，复制新密钥并更新客户端。";
+  } catch (e) {
+    $("tip").textContent = e.message;
+  }
 };
 let page = 0;
 $("search").oninput = () => {
@@ -108,6 +117,10 @@ function render(s) {
     : "未启动 · 当前账号：" +
       (s.accounts.find((a) => a.id === s.current)?.name || "无");
   $("apiForm").hidden = !!s.apiInfo;
+  $("resetKey").hidden = !!s.apiInfo;
+  $("keyPolicy").textContent = s.persistentKey
+    ? "本机密钥只生成一次，由系统加密保存。重启后不变，停止服务后可手动重置。"
+    : "系统安全存储不可用，不会明文保存密钥。仅在本次应用运行期间复用。";
   $("running").hidden = !s.apiInfo;
   if (s.apiInfo) $("base").value = `http://127.0.0.1:${s.apiInfo.port}/v1`;
   const creating = !!s.home && (adding || (!s.settings && !s.current));

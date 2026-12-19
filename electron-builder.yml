@@ -3,6 +3,7 @@ files:
   - main.js
   - core.js
   - gateway.js
+  - local-key.js
   - audit.js
   - webchat.js
   - preload.js

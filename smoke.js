@@ -66,7 +66,21 @@ app.once("browser-window-created", (_, win) =>
       await js(`desk.run('switch',prev.accounts[0].id)`);
       await js(`$('apiOpen').click()`);
       assert.equal(await js(`$('api').hidden`), false);
-      const key = await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      const { clipboard } = require("electron");
+      let key;
+      const original = clipboard.writeText;
+      clipboard.writeText = (v) => {
+        key = v;
+      };
+      await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      await js(`desk.run('apiKey')`);
+      const firstKey = key;
+      assert.match(key, /^md_/);
+      await js(`desk.run('apiStop')`);
+      await js(`desk.run('apiStart',{port:28611,mode:'web'})`);
+      await js(`desk.run('apiKey')`);
+      assert.equal(key, firstKey);
+      clipboard.writeText = original;
       const apiView = BrowserWindow.getAllWindows().find(
         (w) => w !== win,
       ).webContents;

@@ -167,3 +167,41 @@ test("audit recovers interrupted requests and filters across pages", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+test("stable API key across restarts and rejection after rotation", async (t) => {
+  const fs = require("node:fs"),
+    path = require("node:path"),
+    dir = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "key-check-")),
+    file = path.join(dir, "key.enc");
+  const storage = {
+    isEncryptionAvailable: () => true,
+    encryptString: (s) => Buffer.from(s.split("").reverse().join("")),
+    decryptString: (b) => b.toString().split("").reverse().join(""),
+  };
+  const open = () => require("./local-key")(file, storage, "win32");
+  const gw = require("./gateway")();
+  t.after(() => {
+    gw.stop();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const start = () =>
+    gw.start({ port: 28615, chat: async () => {}, localSecret: open().get() });
+  const status = async (key) => {
+    const r = await fetch("http://127.0.0.1:28615/v1/models", {
+      headers: { authorization: "Bearer " + key, connection: "close" },
+    });
+    await r.text();
+    return r.status;
+  };
+  const first = await start();
+  assert.equal(await status(first), 200);
+  gw.stop();
+  await start();
+  assert.equal(await status(first), 200);
+  gw.stop();
+  const next = open().reset();
+  await start();
+  assert.equal(await status(first), 401);
+  assert.equal(await status(next), 200);
+  fs.writeFileSync(file, "broken");
+  assert.throws(() => open().get(), /无法解密/);
+});

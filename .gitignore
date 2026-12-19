@@ -12,3 +12,5 @@ userData/
 
 *.sqlite
 *.sqlite-*
+
+local-api-key.enc*

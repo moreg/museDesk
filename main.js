@@ -80,6 +80,8 @@ function reserve() {
   return true;
 }
 const gateway = require("./gateway")();
+let keyStore,
+  starting = false;
 let apiWindow,
   apiInfo = null;
 function stopApi() {
@@ -98,7 +100,8 @@ async function startApi(arg) {
   if (web && (!a || new URL(state.home).origin !== "https://muse.ai"))
     throw Error("请先选中一个 Muse 账号");
   let browser;
-  const key = await gateway.start({
+  await gateway.start({
+    localSecret: keyStore.get(),
     port,
     audit,
     accountId: web ? a.id : null,
@@ -148,7 +151,7 @@ async function startApi(arg) {
       label: web ? "网页 · " + a.name : "上游转发",
     };
     send();
-    return key;
+    return true;
   } catch (e) {
     stopApi();
     throw e;
@@ -169,6 +172,7 @@ function send() {
     statistics,
     revision,
     ...state,
+    persistentKey: keyStore.persistent,
     loaded: views.size,
     used: state.usage?.date === today() ? state.usage.count : 0,
     apiInfo,
@@ -358,7 +362,31 @@ async function action(e, op, arg) {
       return true;
     }
     case "apiStart":
-      return startApi(arg);
+      if (starting) throw Error("服务正在启动");
+      starting = true;
+      try {
+        return await startApi(arg);
+      } finally {
+        starting = false;
+      }
+    case "resetKey": {
+      if (starting || apiInfo || gateway.key)
+        throw Error("请先停止 API 再重置密钥");
+      if (
+        dialog.showMessageBoxSync(win, {
+          type: "warning",
+          buttons: ["取消", "重置密钥"],
+          defaultId: 0,
+          cancelId: 0,
+          message: "重置本机 API 密钥？",
+          detail:
+            "旧密钥将永久失效。请重新启动 API 并更新所有客户端。不会改变上游密钥或账号数据。",
+        }) !== 1
+      )
+        return false;
+      keyStore.reset();
+      return true;
+    }
     case "apiStop":
       return stopApi();
     case "apiKey":
@@ -522,6 +550,10 @@ else
       audit = require("./audit")(
         path.join(app.getPath("userData"), "calls.sqlite"),
         auditChanged,
+      );
+      keyStore = require("./local-key")(
+        path.join(app.getPath("userData"), "local-api-key.enc"),
+        require("electron").safeStorage,
       );
       state.limit ??= 50;
       if (!state.guarded) {

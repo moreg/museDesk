@@ -16,6 +16,7 @@ function gateway() {
     port,
     audit,
     accountId,
+    localSecret,
     upstream,
     token,
     chat,
@@ -41,7 +42,8 @@ function gateway() {
         throw Error("请检查上游地址和密钥，不能转发给自己");
       upstream = u.href.replace(/\/+$/, "").replace(/\/v1$/, "");
     }
-    const secret = "md_" + randomBytes(24).toString("hex");
+    const secret = localSecret ?? "md_" + randomBytes(24).toString("hex");
+    if (!/^md_[a-f0-9]{48}$/.test(secret)) throw Error("无效本机密钥");
     let paused = false;
     const srv = http.createServer(async (req, res) => {
       let entry;
