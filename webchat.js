@@ -99,3 +99,5 @@ module.exports = async function webchat(w, prompt, signal, emit) {
   }
   fail("未能识别回答，请在 API 窗口查看，避免重复发送");
 };
+
+module.exports.page = page;

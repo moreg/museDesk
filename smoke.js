@@ -14,13 +14,16 @@ session.fromPartition = (id) => {
     seen.add(id);
     const html =
       seen.size === 1
-        ? `<textarea></textarea><button aria-label="Send" onclick="document.querySelector('article').textContent='hello'">Send</button><article data-role="assistant"></article>`
+        ? `<input type="file" accept="image/*" onchange="const img=new Image();img.src=window.URL.createObjectURL(this.files[0]);document.body.append(img)"><textarea></textarea><button aria-label="Send" onclick="answer()">Send</button><script>
+function answer(){const input=document.querySelector('textarea');const a=document.createElement('article');a.dataset.role='assistant';document.body.append(a);
+if(input.value.includes('视频')){const v=document.createElement('video');v.src='data:video/mp4;base64,AAAAGGZ0eXBpc29tAAAAAA==';a.append(v)}else if(input.value.includes('图片')){const c=document.createElement('canvas');c.width=c.height=256;const ctx=c.getContext('2d');ctx.fillStyle=input.value.includes('编辑')?'blue':'red';ctx.fillRect(0,0,256,256);const img=new Image();img.src=c.toDataURL();a.append(img)}else a.textContent='hello';input.value=''}
+</script>`
         : "<h1>Log in or create an account</h1><label>Mobile number or email</label>";
     s.protocol.handle(
       "https",
       () =>
         new Response(html, {
-          headers: { "Content-Type": "text/html" },
+          headers: { "Content-Type": "text/html; charset=utf-8" },
         }),
     );
   }
@@ -117,6 +120,34 @@ app.once("browser-window-created", (_, win) =>
       assert.match(text, /hello/);
       assert.match(text, /DONE/);
       assert.equal(await js("prev.used"), 1);
+      const submit = async (path, extra = {}) => {
+        console.log(path);
+        const r = await fetch(base + path, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({ prompt: "test", ...extra }),
+        });
+        const body = await r.json();
+        assert.ok(r.ok, body.error?.message);
+        return body;
+      };
+      const first = (await submit("/images/generations")).data[0].b64_json;
+      assert.ok(first.startsWith("iVBOR"));
+      const edited = (await submit("/images/edits", { image: first })).data[0]
+        .b64_json;
+      assert.notEqual(first, edited);
+      const job = await submit("/videos");
+      let status;
+      for (let i = 0; i < 15; i++) {
+        await require("node:timers/promises").setTimeout(350);
+        status = await (
+          await fetch(base + "/videos/" + job.id, { headers })
+        ).json();
+        if (status.status !== "in_progress") break;
+      }
+      assert.equal(status.status, "completed");
+      assert.equal((await fetch(status.url, { headers })).status, 200);
+      console.log("MEDIA OK");
       await js(`desk.run('toggle',prev.accounts[1].id)`);
       await js(`desk.run('auto')`);
       assert.equal(await js("prev.auto"), true);

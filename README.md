@@ -72,9 +72,71 @@ Muse Desk 不是 Muse 官方客户端，也不提供账号或模型额度。聊�
 
 **网页模式**：在弹出的专用窗口确认登录并新建空白会话。不同请求共用此会话，切换用途前请手动新建对话。请求会真实发送到网站，生成时不要同时手动输入。网页改版或长时间停顿可能导致失败或截断，重试前先检查网页。关闭专用窗口会停止 API。
 
-**内置文本接口（实验）**：`GET /v1/models`，`POST /v1/chat/completions`、`POST /v1/responses` 和 `POST /v1/messages`。支持 JSON 和 SSE；鉴权用 `Authorization: Bearer …` 或 `x-api-key`。只处理纯文本，历史消息按角色拼接后发送，不支持工具、附件、生图、视频、服务端历史 ID 或精确 token 计量。Messages 的用量字段为占位 0。不同协议共享同一个窗口，忙时返回 409。
+**内置文本接口（实验）**：`GET /v1/models`，`POST /v1/chat/completions`、`POST /v1/responses` 和 `POST /v1/messages`。支持 JSON 和 SSE；鉴权用 `Authorization: Bearer …` 或 `x-api-key`。只处理纯文本，历史消息按角色拼接后发送，文本接口不支持工具、附件、服务端历史 ID 或精确 token 计量。Messages 的用量字段为占位 0。不同协议共享同一个窗口，忙时返回 409。
 
 本机 API 只监听 `127.0.0.1`，不接受带 `Origin` 的浏览器请求。退出应用后服务停止。
+
+## 图片和视频 API（实验）
+
+从 1.2.0 起内置媒体适配器。先在 API 专用窗口登录并新建空白对话。通过已登录网页发送提示词，**不需要另装中转服务**。模型名是本机路由别名，实际能力、尺寸和时长取决于 Muse 网页及账号权限。三种功能与文本共享一个窗口，生成时不要手动输入或切换会话。
+
+| 接口 | 用法 |
+| --- | --- |
+| `POST /v1/images/generations` | JSON：`prompt`、可选 `size` 和 `response_format`，一次一张。 |
+| `POST /v1/images/edits` | multipart：`prompt` + `image` 文件；也可用 JSON 的 `image` 传 Base64 或 Data URL。不支持蒙版。 |
+| `POST /v1/videos` | JSON 或 multipart，`prompt`、`seconds`（4–30，默认 8）、`size`，可选 `input_reference` 单张首帧。返回 HTTP 202 和任务 ID。 |
+| `GET /v1/videos/{id}` | 查询 `in_progress`、`completed` 或 `failed`。202 是已受理，不是生成成功。 |
+| `GET /v1/videos/{id}/content` | 取回 MP4 或 WebM，支持 HEAD 和单段 Range。 |
+
+### Windows PowerShell 示例
+
+先复制本机密钥，运行以下初始化命令，再按需逐段执行。示例会向网站提交真实生成请求。
+
+```powershell
+$base = 'http://127.0.0.1:18611/v1'
+$key = (Get-Clipboard -Raw).Trim()
+$headers = @{ Authorization = "Bearer $key" }
+function Submit-Muse($path, $body) {
+  $bytes = [Text.Encoding]::UTF8.GetBytes(($body | ConvertTo-Json -Compress))
+  Invoke-RestMethod -Uri "$base/$path" -Headers $headers -Method Post -ContentType 'application/json' -Body $bytes -TimeoutSec 360
+}
+```
+
+**生成图片**（默认 `b64_json`，此例请求临时下载地址）：
+
+```powershell
+$r = Submit-Muse 'images/generations' @{model='muse-image'; prompt='雨后的山谷，水彩画'; size='1:1'; response_format='url'}
+$ext = $r.content_type.Split('/')[1]
+Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $r.data[0].url -OutFile "result.$ext"
+```
+
+**编辑图片**（替换为自己的本地图片路径）：
+
+```powershell
+$img = [Convert]::ToBase64String([IO.File]::ReadAllBytes('C:\Pictures\input.png'))
+$r = Submit-Muse 'images/edits' @{model='muse-image'; image=$img; prompt='把背景换成雪山'}
+$ext = $r.content_type.Split('/')[1]
+[IO.File]::WriteAllBytes((Join-Path $PWD "edited.$ext"),[Convert]::FromBase64String($r.data[0].b64_json))
+```
+
+图片内容可能是 PNG、JPEG 或 WebP，示例根据 `content_type` 自动选择扩展名。
+
+**生成视频并下载**：
+
+```powershell
+$v = Submit-Muse 'videos' @{model='muse-video'; prompt='一艘小船驶过平静湖面'; seconds=8; size='16:9'}
+while ($v.status -eq 'in_progress') {
+  Start-Sleep -Seconds 5
+  $v = Invoke-RestMethod -Headers $headers -Uri "$base/videos/$($v.id)"
+}
+if ($v.status -ne 'completed') { throw $v.error.message }
+$ext = if ($v.content_type -eq 'video/webm') { 'webm' } else { 'mp4' }
+Invoke-WebRequest -UseBasicParsing -Headers $headers -Uri $v.url -OutFile "video.$ext"
+```
+
+所有下载都要带本机密钥。参考图限一张 PNG、JPEG、WebP（最多 10 MiB），不接受远程 URL 或本地路径。输出图片最多 20 MiB，视频最多 96 MiB。临时结果仅在当前服务内存中保留约 30 分钟，最多 16 项、192 MiB，容量不足会提前移除；停止服务将清空。POST 计入本机每日限额，轮询和下载不计入。
+
+适配器识别本次新增的助手回复中的图片或视频。网页改版、仅有缩略图、需要手动确认、媒体源不允许读取等情况可能导致失败或只能获取预览。图片等待约 4 分钟，视频约 10 分钟。出现错误先检查专用窗口，避免重复提交。当前通过模拟网页测试，尚未验证真实账号的生成效果。
 
 ## API 调用记录
 

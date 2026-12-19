@@ -148,3 +148,90 @@ test("stable API key across restarts and rejection after rotation", async (t) =>
   fs.writeFileSync(file, "broken");
   assert.throws(() => open().get(), /无法解密/);
 });
+test("media: upload validation, image URLs, video job lock, ranges and reset", async (t) => {
+  const gw = require("./gateway")(),
+    port = 28617,
+    base = `http://127.0.0.1:${port}/v1/`;
+  let count = 0,
+    finish;
+  const png = Buffer.from("89504e470d0a1a0a00000000", "hex"),
+    mp4 = Buffer.from("000000186674797069736f6d00000000", "hex");
+  const key = await gw.start({
+    port,
+    chat: () => {},
+    accountId: "A",
+    reserve: () => ++count <= 4,
+    generate: async (job) => {
+      if (job.video) return new Promise((ok) => (finish = ok));
+      return png;
+    },
+  });
+  t.after(() => gw.stop());
+  const headers = { connection: "close", Authorization: "Bearer " + key };
+  const post = (path, data) =>
+    fetch(base + path, {
+      method: "POST",
+      headers,
+      body:
+        data instanceof FormData
+          ? data
+          : JSON.stringify({ prompt: "test", ...data }),
+    });
+  assert.equal((await post("images/edits", {})).status, 400);
+  assert.equal(
+    (await post("images/edits", { image: "http://localhost/" })).status,
+    400,
+  );
+  assert.equal((await post("videos", { seconds: 100 })).status, 400);
+  assert.equal(count, 0);
+  const img = await (await post("images/generations", {})).json();
+  assert.equal(img.data[0].b64_json, png.toString("base64"));
+  const form = new FormData();
+  form.append("image", new Blob([png]), "ref.png");
+  form.append("prompt", "edit");
+  form.append("response_format", "url");
+  const edit = await (await post("images/edits", form)).json();
+  const url = edit.data[0].url;
+  assert.equal(
+    (await fetch(url, { headers: { connection: "close" } })).status,
+    401,
+  );
+  assert.deepEqual(
+    Buffer.from(await (await fetch(url, { headers })).arrayBuffer()),
+    png,
+  );
+  const video = await post("videos", { seconds: 5 });
+  assert.equal(video.status, 202);
+  const { id } = await video.json();
+  const task = base + "videos/" + id;
+  assert.equal((await post("images/generations", {})).status, 409);
+  assert.equal((await fetch(task + "/content", { headers })).status, 409);
+  finish(mp4);
+  await new Promise(setImmediate);
+  assert.equal(
+    (await (await fetch(task, { headers })).json()).status,
+    "completed",
+  );
+  const segment = await fetch(task + "/content", {
+    headers: { ...headers, Range: "bytes=4-7" },
+  });
+  assert.equal(segment.status, 206);
+  assert.equal(await segment.text(), "ftyp");
+  assert.equal(count, 3);
+  const broken = await (await post("videos", {})).json();
+  finish(Buffer.from("html"));
+  await new Promise(setImmediate);
+  assert.equal(
+    (await (await fetch(base + "videos/" + broken.id, { headers })).json())
+      .status,
+    "failed",
+  );
+  gw.stop();
+  await gw.start({
+    port,
+    localSecret: key,
+    chat: () => {},
+    generate: () => {},
+  });
+  assert.equal((await fetch(url, { headers })).status, 404);
+});

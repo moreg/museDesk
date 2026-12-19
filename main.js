@@ -112,6 +112,7 @@ async function startApi(arg) {
         !browser.webContents.isLoadingMainFrame() &&
         browser.webContents.getURL().startsWith("https://muse.ai/")
       ),
+    generate: (...args) => require("./webmedia")(browser.webContents, ...args),
     chat: (...args) => require("./webchat")(browser.webContents, ...args),
   });
   try {
