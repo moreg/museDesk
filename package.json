@@ -1,17 +1,19 @@
 {
   "name": "muse-desk",
   "version": "1.0.0",
-  "description": "",
+  "description": "Muse Desk desktop account manager and local API gateway",
   "main": "main.js",
   "scripts": {
-    "test": "node --test test.js",
-    "start": "electron ."
+    "test": "node --test test.js gateway.test.js",
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64 --publish never"
   },
   "keywords": [],
-  "author": "",
+  "author": "moreg",
   "license": "ISC",
   "devDependencies": {
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "dependencies": {
     "csv-parse": "7.0.3",

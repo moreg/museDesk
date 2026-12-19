@@ -1,3 +1,24 @@
+# Muse Desk
+
+[Windows 下载](https://github.com/moreg/museDesk/releases/latest) · [构建记录](https://github.com/moreg/museDesk/actions/workflows/windows.yml)
+
+Windows x64：选择 Setup EXE 安装，或完整解压 ZIP 运行 MuseDesk.exe。无需安装 Node.js。构建未配置代码签名，可在 PowerShell 用 `Get-FileHash 文件名 -Algorithm SHA256` 对照发布页的 SHA256SUMS.txt。
+
+## 自动构建和发布
+
+推送 main 或在 Actions 的 Windows x64 页面选 Run workflow 只构建测试包，不发布。构建成功后从 Artifacts 下载。推送与 package.json 版本一致的 vX.Y.Z 标签时，工作流才创建 GitHub Release，并附安装包、免安装包和校验文件。首次发布当前 1.0.0（先确保 main 构建成功）：
+
+```bash
+git switch main
+git pull --ff-only
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+后续补丁版本在干净、已同步的 main 上执行 `npm version patch`，再 `git push origin main --follow-tags`。不要覆盖已发布的标签。Windows 本地打包：`npm ci`、`npm test`、`npm run dist:win`，输出到 dist。
+
+## 使用说明
+
 本机 API：点击左上 API。默认地址 http://127.0.0.1:18611/v1 。启动后复制本机密钥，每次启动重新生成，仅供本机桌面客户端，不接受浏览器 Origin。应用退出服务停止。
 网页模式（实验）：先登录并选中一个账号。启动后在弹出的专用网页窗口确认登录并新建空白会话，再用 OpenAI Chat Completions 客户端选 muse-web。仅文本、单并发，支持 SSE。请求会真实发送到网站，可能触发任务。不同请求共用网页上下文，切换用途前请手动新建对话。不要同时手动输入。关闭专用窗口停止 API。网页结构变化、回复重排、长停顿可能导致失败或截断，重试前检查网页。
 上游模式：需另有运行中的 muse2api，填其 /v1 地址及密钥（仅内存保存），本机客户端使用独立密钥。支持 models、chat/completions、responses、messages、images/generations、images/edits、images/tasks、videos 等转发，不转发管理接口，媒体直链仍由上游给出。上游账号由上游管理。
@@ -6,8 +27,7 @@ Windows x64：完整解压后双击 MuseDesk.exe，不能单独移动 exe。无�
 导入仅限可信清单，UTF-8 TXT 每行一个名称；CSV 或 XLSX 读取第一列（首张表），首行可用“账号”。不要填密码。2 MB 以内，每次最多新增 1000 条，按名称忽略大小写去重。导入后选择账号登录，再勾选参与保活。
 最多保留三个账号主页面，切换到第四个时会关闭最久未使用的页面及其弹窗，请先保存草稿。
 
-以下为源码运行说明：
-# Muse Desk
+## 源码运行说明
 在带图形桌面的 Windows、macOS 或 Linux 上安装 Node.js 22.22+ 和 npm。在解压目录执行：
 
     npm ci

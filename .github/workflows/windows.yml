@@ -1,0 +1,59 @@
+name: Windows x64
+on:
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - name: Validate release version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -cne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected vX.Y.Z matching package.json' }
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run dist:win
+      - name: Verify files and compute checksums
+        working-directory: dist
+        run: |
+          $files = @(Get-ChildItem -File MuseDesk-*.exe, MuseDesk-*.zip)
+          if ($files.Count -ne 2 -or !(Test-Path 'win-unpacked/MuseDesk.exe') -or !(Test-Path 'win-unpacked/resources/app.asar')) { throw 'Missing Windows files' }
+          $files | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MuseDesk-Windows-x64
+          compression-level: 0
+          if-no-files-found: error
+          path: |
+            dist/MuseDesk-*.exe
+            dist/MuseDesk-*.zip
+            dist/SHA256SUMS.txt
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: MuseDesk-Windows-x64
+      - name: Publish verified binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Muse Desk $GITHUB_REF_NAME" --generate-notes MuseDesk-*.exe MuseDesk-*.zip SHA256SUMS.txt

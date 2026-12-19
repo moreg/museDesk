@@ -1,0 +1,23 @@
+appId: io.github.moreg.musedesk
+files:
+  - main.js
+  - core.js
+  - gateway.js
+  - webchat.js
+  - preload.js
+  - records.js
+  - ui.js
+  - index.html
+extraFiles:
+  - README.md
+  - example.csv
+win:
+  executableName: MuseDesk
+  target: [nsis, zip]
+  artifactName: MuseDesk-${version}-win-${arch}.${ext}
+nsis:
+  artifactName: MuseDesk-Setup-${version}-${arch}.${ext}
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
