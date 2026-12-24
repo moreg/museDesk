@@ -25,6 +25,8 @@ jobs:
           if ($env:GITHUB_REF_NAME -cne "v$version" -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected vX.Y.Z matching package.json' }
       - run: npm ci --no-audit --no-fund
       - run: npm test
+      - name: Smoke test simulated Muse pages
+        run: npx electron smoke.js
       - name: Verify Windows encrypted key persistence
         run: npx electron key-check.js
       - run: npm run dist:win

@@ -267,7 +267,9 @@ test("dynamic account rotation and automatic failover without double-charging qu
         accountId: account.id,
         chat: async (_prompt, _sig, emit) => {
           if (account.id === "acc-1" && failAcc1) {
-            throw Error("simulated login expired");
+            throw Object.assign(Error("simulated login expired"), {
+              retrySafe: true,
+            });
           }
           emit("ok-from-" + account.id);
         },
@@ -319,4 +321,62 @@ test("dynamic account rotation and automatic failover without double-charging qu
     hit.add(r.headers.get("x-muse-account-id"));
   }
   assert.deepEqual([...hit].sort(), ["acc-1", "acc-2", "acc-3"]);
+});
+
+test("account rotation never replays an uncertain chat submission", async (t) => {
+  const gw = require("./gateway")(),
+    port = 28630;
+  const attempts = [];
+  const key = await gw.start({
+    port,
+    acquire: async (_signal, tried) => {
+      const id = tried.has("first") ? "second" : "first";
+      return {
+        accountId: id,
+        chat: async () => {
+          attempts.push(id);
+          throw Error("page failed after send");
+        },
+      };
+    },
+  });
+  t.after(() => gw.stop());
+  const r = await fetch(`http://127.0.0.1:${port}/v1/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key },
+    body: JSON.stringify({
+      model: "muse-web",
+      messages: [{ role: "user", content: "hi" }],
+    }),
+  });
+  assert.equal(r.status, 502);
+  assert.deepEqual(attempts, ["first"]);
+});
+
+test("account rotation never replays an uncertain image submission", async (t) => {
+  const gw = require("./gateway")(),
+    port = 28631;
+  const attempts = [];
+  const key = await gw.start({
+    port,
+    hasMedia: true,
+    acquire: async (_signal, tried) => {
+      const id = tried.has("first") ? "second" : "first";
+      return {
+        accountId: id,
+        generate: async () => {
+          attempts.push(id);
+          throw Error("page failed after send");
+        },
+      };
+    },
+  });
+  t.after(() => gw.stop());
+  const r = await fetch(`http://127.0.0.1:${port}/v1/images/generations`, {
+    method: "POST",
+    headers: { Authorization: "Bearer " + key },
+    body: JSON.stringify({ prompt: "hi" }),
+  });
+  assert.equal(r.status, 502);
+  assert.deepEqual(attempts, ["first"]);
 });

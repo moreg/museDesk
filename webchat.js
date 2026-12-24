@@ -94,17 +94,22 @@ module.exports = async function webchat(w, prompt, signal, emit) {
     return r;
   }
   let before;
-  for (let i = 0; i < 16; i++) {
-    try {
-      before = await run("fill");
-      break;
-    } catch (e) {
-      if (i === 15 || !String(e.publicMessage || "").includes("找不到聊天框"))
-        throw e;
-      await wait(500, undefined, { signal });
+  try {
+    for (let i = 0; i < 16; i++) {
+      try {
+        before = await run("fill");
+        break;
+      } catch (e) {
+        if (i === 15 || !String(e.publicMessage || "").includes("找不到聊天框"))
+          throw e;
+        await wait(500, undefined, { signal });
+      }
     }
+    await wait(320);
+  } catch (e) {
+    e.retrySafe = true;
+    throw e;
   }
-  await wait(320);
   await run("send");
   let last = "",
     since = 0;

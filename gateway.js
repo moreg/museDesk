@@ -207,8 +207,10 @@ function gateway() {
             } catch (e) {
               lastErr = e;
               slot.fail?.(e);
-              if (signal.aborted || server !== srv || res.headersSent || !acquire)
-                throw e;
+              if (
+                signal.aborted || server !== srv || res.headersSent ||
+                !acquire || !e.retrySafe
+              ) throw e;
             }
           }
           if (lastErr) throw lastErr;
@@ -254,7 +256,7 @@ function gateway() {
           } catch (e) {
             lastErr = e;
             slot.fail?.(e);
-            if (signal.aborted || server !== srv || res.headersSent || !acquire)
+            if (signal.aborted || server !== srv || res.headersSent || !acquire || !e.retrySafe)
               throw e;
           }
         }

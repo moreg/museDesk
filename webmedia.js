@@ -189,6 +189,7 @@ module.exports = async function webmedia(w, job, signal) {
     );
   };
   const pause = (ms) => wait(ms, undefined, { signal });
+  let submitting = false;
   try {
     if (job.image) {
       await run(inspect, "baseline");
@@ -213,6 +214,7 @@ module.exports = async function webmedia(w, job, signal) {
     if (fill.error) fail(fill.error);
     await pause(600);
     await run(inspect, "baseline");
+    submitting = true;
     const sent = await run(page, "send", job.prompt);
     if (sent.error) fail(sent.error);
     const deadline = Date.now() + (job.video ? 600000 : 240000);
@@ -247,6 +249,9 @@ module.exports = async function webmedia(w, job, signal) {
       return data;
     }
     fail("等待媒体超时，请检查专用窗口，不要重复提交");
+  } catch (e) {
+    if (!submitting) e.retrySafe = true;
+    throw e;
   } finally {
     await run(inspect, "clear").catch(() => {});
   }
