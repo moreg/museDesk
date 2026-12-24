@@ -38,6 +38,20 @@ app.once("browser-window-created", (_, win) =>
       assert.equal(await js("prev.home"), "https://muse.ai/");
       await js(`desk.run('add','A')`);
       const a = win.contentView.children[0];
+      a.webContents.emit(
+        "did-fail-load", {}, -130, "ERR_PROXY_CONNECTION_FAILED", "https://muse.ai/", true,
+      );
+      assert.equal(await js("prev.loadError.title"), "代理连接失败");
+      assert.equal(await js("prev.loadError.code"), "ERR_PROXY_CONNECTION_FAILED");
+      a.webContents.emit("did-start-loading");
+      a.webContents.emit("did-finish-load");
+      await js(`new Promise((ok) => {
+        const until = Date.now() + 2000;
+        const tick = () => !prev.loadError || Date.now() > until
+          ? ok() : setTimeout(tick, 10);
+        tick();
+      })`);
+      assert.equal(await js("prev.loadError"), null);
       await js(`desk.run('add','B')`);
       const b = win.contentView.children[0],
         previous = b.webContents;

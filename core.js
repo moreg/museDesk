@@ -247,7 +247,9 @@ function parseCookies(raw, home, nowSec = Math.floor(Date.now() / 1000)) {
   return { format, cookies, skippedDomain, skippedExpired, skippedInvalid };
 }
 function describeLoadError(code, description) {
-  const c = String(code || description || "UNKNOWN").trim();
+  const c = String(
+    typeof code === "number" ? description || code : code || description || "UNKNOWN",
+  ).trim();
   const base = { code: c, url: "" };
   if (/PROXY|TUNNEL/i.test(c)) {
     return {

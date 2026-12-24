@@ -158,6 +158,14 @@ test("describeLoadError", () => {
   const proxy = describeLoadError("ERR_PROXY_CONNECTION_FAILED", -130);
   assert.equal(proxy.title, "代理连接失败");
   assert.equal(proxy.code, "ERR_PROXY_CONNECTION_FAILED");
+  assert.equal(
+    describeLoadError(-130, "ERR_PROXY_CONNECTION_FAILED").title,
+    "代理连接失败",
+  );
+  assert.equal(
+    describeLoadError(-105, "ERR_NAME_NOT_RESOLVED").code,
+    "ERR_NAME_NOT_RESOLVED",
+  );
   assert.match(proxy.tip, /代理/);
   assert.equal(describeLoadError("ERR_TIMED_OUT").title, "连接超时");
   assert.equal(describeLoadError("ERR_NAME_NOT_RESOLVED").title, "域名解析失败");
@@ -207,4 +215,63 @@ test("account pool rotation, lowest-usage, full skip and cooldown", () => {
   assert.equal(low.pick(accounts, new Set(), now).account.id, "a2");
   assert.equal(low.pick(accounts, new Set(["a2"]), now).account.id, "a1");
   assert.equal(low.pick(accounts, new Set(["a2", "a1"]), now).account.id, "a5");
+});
+
+test("webchat only marks pre-submission errors safe to retry", async () => {
+  const chat = require("./webchat");
+  const signal = new AbortController().signal;
+  const tab = (run) => ({
+    isDestroyed: () => false,
+    getURL: () => "https://muse.ai/",
+    executeJavaScript: (script) => run(script),
+  });
+  await assert.rejects(
+    chat(
+      tab(() => ({ error: "请先处理 API 窗口中的草稿" })),
+      "hi", signal, () => {},
+    ),
+    (e) => e.retrySafe === true,
+  );
+  await assert.rejects(
+    chat(
+      tab((script) => script.includes(')("fill",')
+        ? { count: 0, text: "" }
+        : { error: "无法确认填入的提示词文本" }),
+      "hi", signal, () => {},
+    ),
+    (e) => e.retrySafe === true,
+  );
+  await assert.rejects(
+    chat(
+      tab((script) => {
+        if (script.includes(')("fill",')) return { count: 0, text: "" };
+        throw Error("unknown result after clicking send");
+      }),
+      "hi", signal, () => {},
+    ),
+    (e) => !e.retrySafe,
+  );
+});
+
+test("webmedia distinguishes rejected sends from uncertain submissions", async () => {
+  const generate = require("./webmedia");
+  const signal = new AbortController().signal;
+  const tab = (send) => ({
+    isDestroyed: () => false,
+    getURL: () => "https://muse.ai/",
+    executeJavaScriptInIsolatedWorld: (_id, [{ code }]) => {
+      if (code.includes(')("fill",')) return { count: 0, text: "" };
+      if (code.includes(')("send",')) return send();
+      return true;
+    },
+  });
+  const job = { prompt: "hi", video: false };
+  await assert.rejects(
+    generate(tab(() => ({ error: "无法确认填入的提示词文本" })), job, signal),
+    (e) => e.retrySafe === true,
+  );
+  await assert.rejects(
+    generate(tab(() => { throw Error("unknown result after clicking send"); }), job, signal),
+    (e) => !e.retrySafe,
+  );
 });

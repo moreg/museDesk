@@ -195,7 +195,7 @@ async function ensureApiWindow(account, signal) {
       onDone = () => ok();
       onFail = (_e, code, desc, _u, isMain) => {
         if (!isMain || code === -3) return;
-        const info = describeLoadError(desc, code);
+        const info = describeLoadError(code, desc);
         no(Error(`${info.title}（${info.code}）`));
       };
       onClosed = () => no(Error("窗口已关闭"));
@@ -415,7 +415,7 @@ async function doReadQuota(row, signal) {
         "did-fail-load",
         (_e, errorCode, errorDescription, _url, isMainFrame) => {
           if (!isMainFrame || errorCode === -3) return;
-          const info = describeLoadError(errorDescription, errorCode);
+          const info = describeLoadError(errorCode, errorDescription);
           fail(Error(`${info.title}（${info.code}）`));
         },
       );
@@ -602,7 +602,7 @@ function show() {
         "did-fail-load",
         (_e, errorCode, errorDescription, validatedURL, isMainFrame) => {
           if (!isMainFrame || errorCode === -3) return;
-          recordLoadError(id, errorDescription, errorCode, validatedURL);
+          recordLoadError(id, errorCode, errorDescription, validatedURL);
         },
       );
       w.on("did-finish-load", () => {
