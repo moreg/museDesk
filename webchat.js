@@ -79,8 +79,8 @@ function page(action, prompt) {
   return state;
 }
 module.exports = async function webchat(w, prompt, signal, emit) {
-  const fail = (publicMessage) => {
-    throw Object.assign(Error(publicMessage), { publicMessage });
+  const fail = (publicMessage, retrySafe = false) => {
+    throw Object.assign(Error(publicMessage), { publicMessage, retrySafe });
   };
   async function run(action) {
     signal.throwIfAborted();
@@ -90,7 +90,7 @@ module.exports = async function webchat(w, prompt, signal, emit) {
       `(${page})(${JSON.stringify(action)},${JSON.stringify(action === "read" ? "" : prompt)})`,
       true,
     );
-    if (r.error) fail(r.error);
+    if (r.error && action !== "send") fail(r.error);
     return r;
   }
   let before;
@@ -110,7 +110,8 @@ module.exports = async function webchat(w, prompt, signal, emit) {
     e.retrySafe = true;
     throw e;
   }
-  await run("send");
+  const sent = await run("send");
+  if (sent.error) fail(sent.error, true);
   let last = "",
     since = 0;
   const deadline = Date.now() + 180000;

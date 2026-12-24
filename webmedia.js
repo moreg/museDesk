@@ -175,8 +175,8 @@ async function downloadHttps(w, src, max, signal, fail) {
   return Buffer.concat(parts);
 }
 module.exports = async function webmedia(w, job, signal) {
-  const fail = (publicMessage) => {
-    throw Object.assign(Error(publicMessage), { publicMessage });
+  const fail = (publicMessage, retrySafe = false) => {
+    throw Object.assign(Error(publicMessage), { publicMessage, retrySafe });
   };
   const run = async (fn, action, arg) => {
     if (action !== "clear") signal.throwIfAborted();
@@ -216,7 +216,7 @@ module.exports = async function webmedia(w, job, signal) {
     await run(inspect, "baseline");
     submitting = true;
     const sent = await run(page, "send", job.prompt);
-    if (sent.error) fail(sent.error);
+    if (sent.error) fail(sent.error, true);
     const deadline = Date.now() + (job.video ? 600000 : 240000);
     let last;
     while (Date.now() < deadline) {

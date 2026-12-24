@@ -234,12 +234,44 @@ test("webchat only marks pre-submission errors safe to retry", async () => {
   );
   await assert.rejects(
     chat(
+      tab((script) => script.includes(')("fill",')
+        ? { count: 0, text: "" }
+        : { error: "无法确认填入的提示词文本" }),
+      "hi", signal, () => {},
+    ),
+    (e) => e.retrySafe === true,
+  );
+  await assert.rejects(
+    chat(
       tab((script) => {
         if (script.includes(')("fill",')) return { count: 0, text: "" };
         throw Error("unknown result after clicking send");
       }),
       "hi", signal, () => {},
     ),
+    (e) => !e.retrySafe,
+  );
+});
+
+test("webmedia distinguishes rejected sends from uncertain submissions", async () => {
+  const generate = require("./webmedia");
+  const signal = new AbortController().signal;
+  const tab = (send) => ({
+    isDestroyed: () => false,
+    getURL: () => "https://muse.ai/",
+    executeJavaScriptInIsolatedWorld: (_id, [{ code }]) => {
+      if (code.includes(')("fill",')) return { count: 0, text: "" };
+      if (code.includes(')("send",')) return send();
+      return true;
+    },
+  });
+  const job = { prompt: "hi", video: false };
+  await assert.rejects(
+    generate(tab(() => ({ error: "无法确认填入的提示词文本" })), job, signal),
+    (e) => e.retrySafe === true,
+  );
+  await assert.rejects(
+    generate(tab(() => { throw Error("unknown result after clicking send"); }), job, signal),
     (e) => !e.retrySafe,
   );
 });

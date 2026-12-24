@@ -45,6 +45,12 @@ app.once("browser-window-created", (_, win) =>
       assert.equal(await js("prev.loadError.code"), "ERR_PROXY_CONNECTION_FAILED");
       a.webContents.emit("did-start-loading");
       a.webContents.emit("did-finish-load");
+      await js(`new Promise((ok) => {
+        const until = Date.now() + 2000;
+        const tick = () => !prev.loadError || Date.now() > until
+          ? ok() : setTimeout(tick, 10);
+        tick();
+      })`);
       assert.equal(await js("prev.loadError"), null);
       await js(`desk.run('add','B')`);
       const b = win.contentView.children[0],
